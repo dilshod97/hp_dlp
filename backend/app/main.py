@@ -8,12 +8,19 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import init_db
+from . import licensing
 from .routers import ingest, dashboard, auth_router, users, updates
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    # Litsenziyani tekshirish (offline imzolangan; yo'q bo'lsa DEV rejimi — crash yo'q)
+    licensing.refresh(
+        settings.license_file, settings.license_pubkey,
+        bind_hardware=settings.license_bind_hardware,
+        dev_max_agents=settings.license_dev_max_agents,
+    )
     yield
 
 

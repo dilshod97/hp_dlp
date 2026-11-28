@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, select, func
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import require_agent_key
@@ -14,6 +14,12 @@ from ..models import Agent, Event, Screenshot, CapturedFile, Policy, Detection, 
 from ..schemas import HelloIn, HelloOut, EventsBatchIn
 from ..detection import scan_text
 from ..ocr import is_image, extract_text
+from .. import licensing
+
+
+def seats_used(session: Session) -> int:
+    """Litsenziya 'band' qilgan qurilmalar: faol (ishdan bo'shamagan) agentlar."""
+    return session.exec(select(func.count()).select_from(Agent).where(Agent.active == True)).one()  # noqa: E712
 
 
 def _policy(session: Session) -> Policy:
@@ -37,6 +43,14 @@ router = APIRouter(prefix="/api/v1/ingest", tags=["ingest"], dependencies=[Depen
 def _get_or_create_agent(session: Session, agent_uid: str, **fields) -> Agent:
     agent = session.exec(select(Agent).where(Agent.agent_uid == agent_uid)).first()
     if agent is None:
+        # Seat limiti: yangi qurilma uchun litsenziya chegarasini tekshirish
+        lic = licensing.status()
+        if seats_used(session) >= lic.max_agents:
+            raise HTTPException(
+                status_code=403,
+                detail=(f"Litsenziya limiti to'ldi ({lic.max_agents}/{lic.max_agents}). "
+                        f"Qo'shimcha qurilma uchun litsenziyani kengaytiring."),
+            )
         agent = Agent(agent_uid=agent_uid, hostname=fields.get("hostname") or "unknown")
         session.add(agent)
     for key, value in fields.items():

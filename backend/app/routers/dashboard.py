@@ -4,7 +4,7 @@ Ro'yxatlar sahifalanadi: {items, total, limit, offset}.
 """
 from datetime import datetime, timezone, timedelta
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File
 from sqlmodel import Session, select, func
 
 import os
@@ -16,8 +16,10 @@ from ..database import get_session
 from ..models import Agent, Event, Screenshot, CapturedFile, Detection, Policy, AuditLog, utcnow
 from ..schemas import (
     AgentOut, EventOut, OverviewOut, ScreenshotOut, AgentUpdate, FileOut,
-    DetectionOut, PolicyOut, PolicyUpdate, AuditOut,
+    DetectionOut, PolicyOut, PolicyUpdate, AuditOut, LicenseOut,
 )
+from .. import licensing
+from .ingest import seats_used
 
 router = APIRouter(prefix="/api/v1", tags=["dashboard"], dependencies=[Depends(require_dashboard)])
 
@@ -209,6 +211,54 @@ def cleanup(days: int | None = None, ctx: dict = Depends(require_role("superadmi
     record(session, ctx.get("u"), "cleanup", f"{retention} kun")
     session.commit()
     return {"retention_days": retention, "deleted": counts, "media_removed": removed_files}
+
+
+# ---------- Litsenziya ----------
+@router.get("/license", response_model=LicenseOut)
+def license_status(session: Session = Depends(get_session)):
+    """Litsenziya holati + band qilingan seat soni (panel gauge uchun)."""
+    st = licensing.status()
+    return LicenseOut(
+        mode=st.mode, valid=st.valid, max_agents=st.max_agents,
+        seats_used=seats_used(session), org_name=st.org_name, license_id=st.license_id,
+        features=st.features, expires_at=st.expires_at, days_left=st.days_left, reason=st.reason,
+    )
+
+
+@router.post("/license", response_model=LicenseOut)
+async def upload_license(
+    file: UploadFile = File(...),
+    ctx: dict = Depends(require_role("superadmin")),
+    session: Session = Depends(get_session),
+):
+    """Superadmin yangi litsenziya faylini yuklaydi — darhol tekshiriladi va saqlanadi."""
+    content = await file.read()
+    # Avval vaqtinchalik tekshirish uchun yoziб, so'ng qabul qilsak almashtiramiz
+    import os as _os
+    tmp = settings.license_file + ".new"
+    try:
+        with open(tmp, "wb") as out:
+            out.write(content)
+        st = licensing.evaluate(tmp, settings.license_pubkey,
+                                bind_hardware=settings.license_bind_hardware,
+                                dev_max_agents=settings.license_dev_max_agents)
+        if st.mode in ("invalid", "hw_mismatch"):
+            _os.remove(tmp)
+            raise HTTPException(status_code=400, detail=f"Litsenziya qabul qilinmadi: {st.reason}")
+        _os.replace(tmp, settings.license_file)   # atomik almashtirish
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Litsenziyani saqlab bo'lmadi: {e}")
+
+    st = licensing.refresh(settings.license_file, settings.license_pubkey,
+                           bind_hardware=settings.license_bind_hardware,
+                           dev_max_agents=settings.license_dev_max_agents)
+    record(session, ctx.get("u"), "license_upload", st.license_id or st.mode)
+    session.commit()
+    return LicenseOut(mode=st.mode, valid=st.valid, max_agents=st.max_agents,
+                      seats_used=seats_used(session), org_name=st.org_name, license_id=st.license_id,
+                      features=st.features, expires_at=st.expires_at, days_left=st.days_left, reason=st.reason)
 
 
 # ---------- Statistika ----------

@@ -182,3 +182,16 @@ class AuditOut(BaseModel):
     action: str
     target: Optional[str]
     created_at: datetime
+
+
+class LicenseOut(BaseModel):
+    mode: str                       # licensed | grace | expired | invalid | hw_mismatch | unlicensed
+    valid: bool
+    max_agents: int
+    seats_used: int = 0             # hozir band qilingan (faol agentlar)
+    org_name: Optional[str] = None
+    license_id: Optional[str] = None
+    features: list[str] = Field(default_factory=list)
+    expires_at: Optional[str] = None
+    days_left: Optional[int] = None
+    reason: Optional[str] = None

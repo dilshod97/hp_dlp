@@ -6,3 +6,4 @@ python-multipart==0.0.17
 psycopg2-binary==2.9.10
 Pillow==11.0.0
 pytesseract==0.3.13
+cryptography==44.0.0

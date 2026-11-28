@@ -33,8 +33,14 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
       MEDIA_DIR: /app/media
+      # Litsenziya: vendor ochiq kaliti + fayl yo'li (bo'sh bo'lsa DEV rejimi)
+      LICENSE_PUBKEY: ${LICENSE_PUBKEY:-}
+      LICENSE_FILE: /app/license/license.key
+      LICENSE_BIND_HARDWARE: ${LICENSE_BIND_HARDWARE:-false}
+      LICENSE_DEV_MAX_AGENTS: ${LICENSE_DEV_MAX_AGENTS:-5}
     volumes:
       - media_data:/app/media
+      - ./license:/app/license        # imzolangan license.key shu papkaga qo'yiladi
     ports:
       - "8001:8000"          # host 8001 (8000 boshqa loyiha tomonidan band)
     depends_on:

@@ -27,3 +27,9 @@ frontend/dist/
 build/
 dist/
 *.spec
+
+# Litsenziya (vendor kalitlari va mijoz litsenziyasi repo ga tushmasin)
+_vendor_keys/
+license.key
+license.key.new
+*.private.key

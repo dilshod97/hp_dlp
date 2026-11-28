@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str = "admin123"
 
+    # ----- Litsenziya (offline imzolangan; air-gap'da ham ishlaydi) -----
+    license_file: str = "./license.key"       # imzolangan litsenziya fayli yo'li
+    license_pubkey: str = ""                   # vendor OCHIQ kaliti (base64); kodga embed qilinsa bo'sh qoladi
+    license_bind_hardware: bool = True         # litsenziyani shu serverga bog'lashni tekshirish
+    license_dev_max_agents: int = 5            # litsenziya yo'q DEV rejimida ruxsat etilgan agent
+
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
