@@ -89,67 +89,71 @@ jobs:
           --add-data "config.example.json;."
           main.py
 
-      - name: Backend'ni ishga tushirish
+      # DIQQAT: GitHub Windows runner har step tugaganda shu step'da fonda ishga tushirilgan
+      # jarayonlarni o'ldiradi. Shuning uchun backend + exe + tekshiruv BITTA step ichida.
+      - name: Backend + haqiqiy exe + tekshiruv (bitta step)
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Continue"
+          $code = 1
           $env:DATABASE_URL = "sqlite:///$($env:RUNNER_TEMP -replace '\\','/')/ci.db"
           $env:MEDIA_DIR = "$env:RUNNER_TEMP\media"
           $env:LICENSE_FILE = "$env:RUNNER_TEMP\none.key"
-          Start-Process -FilePath python -ArgumentList "-m","uvicorn","app.main:app","--host","127.0.0.1","--port","8000" `
+          $be = Start-Process -FilePath python -ArgumentList "-m","uvicorn","app.main:app","--host","127.0.0.1","--port","8000" `
             -WorkingDirectory backend -RedirectStandardOutput "$env:RUNNER_TEMP\backend.out.log" `
-            -RedirectStandardError "$env:RUNNER_TEMP\backend.err.log"
-          for ($i = 0; $i -lt 60; $i++) {
-            try { if ((Invoke-WebRequest http://127.0.0.1:8000/health -UseBasicParsing).StatusCode -eq 200) { Write-Host "backend tayyor"; exit 0 } } catch {}
-            Start-Sleep 2
+            -RedirectStandardError "$env:RUNNER_TEMP\backend.err.log" -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              try { if ((Invoke-WebRequest http://127.0.0.1:8000/health -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break } } catch {}
+              Start-Sleep 2
+            }
+            if (-not $ok) { Write-Host "::error title=Backend::ishga tushmadi"; throw "backend" }
+            Write-Host "backend tayyor (PID $($be.Id))"
+
+            New-Item -ItemType Directory -Force "$HOME\Downloads", "$HOME\Documents", "$HOME\Desktop" | Out-Null
+            $env:HP_SERVER_URL = "http://127.0.0.1:8000"
+            $env:HP_API_KEY = $env:AGENT_API_KEY
+            $env:HP_FULL_NAME = "CI Windows runner"
+            $env:HP_COLLECTORS = "active_window,keyboard,usb,printer,software,clipboard,file_monitor,web,files,screenshot"
+            $env:HP_POLL_INTERVAL_SEC = "3"
+            $env:HP_SCREENSHOT_INTERVAL_SEC = "20"
+            $ag = Start-Process -FilePath "agent\dist\hp-dlp-agent.exe" -WorkingDirectory "agent\dist" -PassThru
+            Start-Sleep 25
+            if ($ag.HasExited) { Write-Host "::error title=Agent::exe yiqildi (exit $($ag.ExitCode))"; throw "agent" }
+            Write-Host "agent ishlayapti (PID $($ag.Id))"
+
+            $env:MARKER = "CI$($env:GITHUB_RUN_ID)"
+            python tests/smoke/make_fixtures.py "$HOME\Downloads" $env:MARKER
+
+            $ver = (Select-String -Path agent/core/version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
+            python tests/smoke/check.py --base http://127.0.0.1:8000 --password $env:ADMIN_PASSWORD `
+              --marker $env:MARKER --expect-version $ver --timeout 240 --report "$env:RUNNER_TEMP\smoke-report.json"
+            $code = $LASTEXITCODE
+          } catch {
+            Write-Host "Xato: $_"
+          } finally {
+            # Diagnostika — annotatsiya sifatida (GitHub'ga kirmasdan ham ko'rinadi)
+            function Note($title, $path, $n) {
+              if (Test-Path $path) {
+                $lines = Get-Content $path -Tail $n | ForEach-Object { ($_ -replace '%','%25') -replace '::',': ' }
+                Write-Host "::notice title=$title::$($lines -join '%0A')"
+              } else { Write-Host "::notice title=$title::(fayl yo'q: $path)" }
+            }
+            Note "agent.log (oxirgi qatorlar)" "agent\dist\agent.log" 30
+            Note "backend xatolari (oxirgi qatorlar)" "$env:RUNNER_TEMP\backend.err.log" 20
+            $procs = @(Get-Process hp-dlp-agent -ErrorAction SilentlyContinue)
+            if ($procs.Count -gt 0) {
+              $ram = [math]::Round((($procs | Measure-Object WorkingSet64 -Sum).Sum) / 1MB)
+              $cpu = [math]::Round((($procs | Measure-Object CPU -Sum).Sum), 1)
+              Write-Host "::notice title=Agent jarayoni::ishlayapti; $($procs.Count) jarayon; RAM $ram MB; CPU $cpu s"
+            } else { Write-Host "::notice title=Agent jarayoni::ISHLAMAYAPTI" }
+            $files = (Get-ChildItem "$HOME\Downloads" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) ($($_.Length))" }) -join ', '
+            Write-Host "::notice title=Downloads papkasi::$files"
+            Get-Process hp-dlp-agent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if ($be -and -not $be.HasExited) { Stop-Process -Id $be.Id -Force -ErrorAction SilentlyContinue }
           }
-          Get-Content "$env:RUNNER_TEMP\backend.err.log"; exit 1
-
-      - name: Haqiqiy exe'ni ishga tushirish
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force "$HOME\Downloads", "$HOME\Documents", "$HOME\Desktop" | Out-Null
-          $env:HP_SERVER_URL = "http://127.0.0.1:8000"
-          $env:HP_API_KEY = $env:AGENT_API_KEY
-          $env:HP_FULL_NAME = "CI Windows runner"
-          $env:HP_COLLECTORS = "active_window,keyboard,usb,printer,software,clipboard,file_monitor,web,files,screenshot"
-          $env:HP_POLL_INTERVAL_SEC = "3"
-          $env:HP_SCREENSHOT_INTERVAL_SEC = "20"
-          $p = Start-Process -FilePath "agent\dist\hp-dlp-agent.exe" -WorkingDirectory "agent\dist" -PassThru
-          Start-Sleep 25
-          if ($p.HasExited) { Write-Host "AGENT YIQILDI (exit $($p.ExitCode))"; Get-Content agent\dist\agent.log -ErrorAction SilentlyContinue; exit 1 }
-          Write-Host "agent ishlayapti, PID $($p.Id)"
-
-      - name: Test hujjatlarni Downloads'ga tashlash (docx, xlsx, pdf, skan pdf)
-        shell: pwsh
-        run: |
-          $env:MARKER = "CI$($env:GITHUB_RUN_ID)"
-          "MARKER=$env:MARKER" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          python tests/smoke/make_fixtures.py "$HOME\Downloads" $env:MARKER
-
-      - name: Tekshiruv (API orqali)
-        shell: pwsh
-        run: |
-          $ver = (Select-String -Path agent/core/version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
-          python tests/smoke/check.py --base http://127.0.0.1:8000 --password $env:ADMIN_PASSWORD `
-            --marker $env:MARKER --expect-version $ver --timeout 240 --report "$env:RUNNER_TEMP\smoke-report.json"
-
-      - name: Diagnostika (annotatsiya — GitHub'ga kirmasdan ham ko'rinadi)
-        if: always()
-        shell: pwsh
-        run: |
-          function Note($title, $path, $n) {
-            if (Test-Path $path) {
-              $lines = Get-Content $path -Tail $n | ForEach-Object { ($_ -replace '%','%25') -replace '::',': ' }
-              Write-Host "::notice title=$title::$($lines -join '%0A')"
-            } else { Write-Host "::notice title=$title::(fayl yo'q: $path)" }
-          }
-          Note "agent.log (oxirgi qatorlar)" "agent\dist\agent.log" 30
-          Note "backend xatolari (oxirgi qatorlar)" "$env:RUNNER_TEMP\backend.err.log" 30
-          $p = Get-Process hp-dlp-agent -ErrorAction SilentlyContinue
-          if ($p) { $info = "ishlayapti; PID $($p.Id); RAM $([math]::Round($p.WorkingSet64/1MB)) MB; CPU $([math]::Round($p.CPU,1)) s" } else { $info = "ISHLAMAYAPTI (yiqilgan)" }
-          Write-Host "::notice title=Agent jarayoni::$info"
-          $files = (Get-ChildItem "$HOME\Downloads" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) ($($_.Length))" }) -join ', '
-          Write-Host "::notice title=Downloads papkasi::$files"
+          exit $code
 
       - name: Loglarni yig'ish
         if: always()
@@ -159,7 +163,6 @@ jobs:
           Copy-Item agent\dist\agent.log* logs\ -ErrorAction SilentlyContinue
           Copy-Item "$env:RUNNER_TEMP\backend.*.log" logs\ -ErrorAction SilentlyContinue
           Copy-Item "$env:RUNNER_TEMP\smoke-report.json" logs\ -ErrorAction SilentlyContinue
-          Get-Process hp-dlp-agent -ErrorAction SilentlyContinue | Stop-Process -Force
           Write-Host "--- agent.log (oxiri) ---"; Get-Content agent\dist\agent.log -Tail 40 -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
