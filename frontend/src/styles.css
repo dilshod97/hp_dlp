@@ -234,3 +234,9 @@ tr:last-child td { border-bottom: none; }
   .nav-item { white-space: nowrap; }
   .shell { flex-direction: column; }
 }
+
+/* Global qidiruv: tugma va belgilash */
+.btn-primary { padding: 7px 14px; border: none; border-radius: 8px;
+  background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.btn-primary:hover { filter: brightness(1.08); }
+mark.hl { background: var(--warn); color: #1a1a1a; border-radius: 3px; padding: 0 3px; font-weight: 600; }

@@ -3,6 +3,7 @@ import { api, getToken, setToken, getUser, setUser } from "./api.js";
 import {
   Overview, Agents, Events, Detections, AppUsage, Screenshots, Messages, WebSites,
   FileActivity, Files, PolicyView, Capabilities, Users, Audit, AgentUpdates, WorkTime,
+  GlobalSearch,
 } from "./views.jsx";
 
 const NAV = [
@@ -17,6 +18,7 @@ const NAV = [
   { key: "screenshots", label: "Skrinshotlar" },
   { key: "messages", label: "Yozishmalar" },
   { key: "files", label: "Ushlangan fayllar" },
+  { key: "search", label: "Global qidiruv" },
   { key: "policy", label: "Siyosat", roles: ["superadmin", "admin"] },
   { key: "audit", label: "Audit jurnali", roles: ["superadmin", "admin", "auditor"] },
   { key: "users", label: "Foydalanuvchilar", roles: ["superadmin"] },
@@ -102,6 +104,7 @@ export default function App() {
     screenshots: <Screenshots amap={amap} agents={agents} />,
     messages: <Messages amap={amap} />,
     files: <Files amap={amap} />,
+    search: <GlobalSearch amap={amap} />,
     policy: <PolicyView role={role} />,
     audit: <Audit />,
     users: <Users me={user} />,

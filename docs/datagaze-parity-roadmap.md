@@ -184,3 +184,39 @@ so'ng eksport va hisobotlar (A6, B1). Parallelda xavfsizlik (D1) prod uchun shar
 
 > Eslatma (huquqiy): bloklash, klaviatura, ekran yozuvi — yozma rozilik va ichki
 > siyosat talab qiladi. Ishga tushirishdan oldin HR/yurist bilan kelishilsin.
+
+---
+
+## 7. Yangi ko'rilgan Datagaze imkoniyatlari (2-to'plam skrinshotlar)
+
+### 7.1 Global to'liq-matn qidiruv — ✅ BAJARILDI
+Barcha ushlangan matn (klaviatura, clipboard, Telegram, e-mail, veb) va fayllar
+bo'yicha yagona qidiruv; topilgan so'z sariq bilan belgilanadi; sana oralig'i filtri.
+- Backend: `GET /api/v1/search?q=&from=&to=` ([dashboard.py](../backend/app/routers/dashboard.py))
+- Panel: "Global qidiruv" bo'limi ([views.jsx](../frontend/src/views.jsx) `GlobalSearch`)
+- Sinovdan o'tdi: "maxfiy" bo'yicha 31459 natija, barcha kanaldan, katta-kichik harfsiz.
+
+### 7.2 Yozishma (messenjer) qayta tiklash — ❌ (keyingi, katta)
+Datagaze Telegram yozishmasini **chat ko'rinishida** qayta tiklaydi: kontaktlar ro'yxati,
+har kontakt bilan xabarlar, fayl biriktirmalar (nomi+hajmi), vaqt. **Bu skrindan emas** —
+tizimli ma'lumotdan (sender, chat, matn, fayl, vaqt). Bizда buning uchun kerak:
+- Agent: Telegram'dan **tizimli** ma'lumot yig'ish (hozir faqat xom matn) — sender/chat/fayl ajratilgan.
+- Model: `Message(agent_id, platform, chat, sender, direction, text, file_ref, sent_at)`.
+- Panel: chat-uslubidagi ko'rinish (kontakt ro'yxati + xabarlar oqimi).
+
+### 7.3 Boy xodim profili (tablar bilan) — ❌ (keyingi)
+Har xodim sahifasida tablar: Aniqlangan hodisalar, Ekran nazorati, Tarmoq,
+**Ijtimoiy tarmoqlar** (Telegram/WhatsApp/Facebook/Twitter/Instagram/Discord/Slack/
+MS Teams/VK — har biri alohida), Fayl serverlari, Fayl tizimi, USB.
+- Xodim obyekti kerak (A1 — xodim≠kompyuter), har kanal bo'yicha filtrlangan ko'rinish.
+
+### 7.4 Ijtimoiy tarmoq kontaktlari — ❌ (keyingi)
+Har platforma bo'yicha xodim **kim bilan** aloqa qilgani: ism, telefon, username.
+- Agent kontakt ro'yxatini yig'adi; `Contact(agent_id, platform, name, phone, username)`.
+
+### 7.5 Hujjat turi tasnifi + guruhlash — ❌ (A5 bilan birga)
+Har hodisaga avtomatik toifa: "Shaxsiy ma'lumotlar", "Maxfiy ma'lumotlar".
+Guruh ustuni (Default). Bu — Bosqich A5 (tasnif) va A2 (guruhlar) bilan keladi.
+
+> Keyingi ustuvorlik: 7.3 (xodim profili) uchun avval A1 (xodim≠kompyuter) kerak;
+> 7.2 (yozishma qayta tiklash) eng ko'p "wow" beradi, lekin agent tomoni ish talab qiladi.

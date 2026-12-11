@@ -33,3 +33,7 @@ _vendor_keys/
 license.key
 license.key.new
 *.private.key
+
+# Agent lokal log fayllari
+agent/*.log
+agent/*.log.*

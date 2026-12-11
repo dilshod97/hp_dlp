@@ -39,6 +39,7 @@ export const api = {
   screenshots: (limit = 24, offset = 0, agentId) => req(`/api/v1/screenshots?${qs({ limit, offset, agent_id: agentId })}`),
   files: (limit = 25, offset = 0) => req(`/api/v1/files?${qs({ limit, offset })}`),
   detections: (limit = 25, offset = 0) => req(`/api/v1/detections?${qs({ limit, offset })}`),
+  search: (q, limit = 50, offset = 0, extra = {}) => req(`/api/v1/search?${qs({ q, limit, offset, ...extra })}`),
   getPolicy: () => req("/api/v1/policy"),
   updatePolicy: (body) => req("/api/v1/policy", { method: "PUT", body }),
   fileOpen: (id) => req(`/api/v1/files/${id}`),

@@ -6,6 +6,7 @@ from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter, Depends, Query, HTTPException, UploadFile, File
 from sqlmodel import Session, select, func
+from sqlalchemy import or_
 
 import os
 
@@ -259,6 +260,68 @@ async def upload_license(
     return LicenseOut(mode=st.mode, valid=st.valid, max_agents=st.max_agents,
                       seats_used=seats_used(session), org_name=st.org_name, license_id=st.license_id,
                       features=st.features, expires_at=st.expires_at, days_left=st.days_left, reason=st.reason)
+
+
+# ---------- Global qidiruv ----------
+@router.get("/search")
+def global_search(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(50, le=200), offset: int = 0,
+    frm: str | None = Query(None, alias="from"), to: str | None = None,
+    session: Session = Depends(get_session),
+):
+    """Barcha ushlangan matn va fayllar bo'yicha global to'liq-matn qidiruv.
+    Manbalar: hodisalar (klaviatura/clipboard/telegram/email/veb matni) + ushlangan fayllar.
+    """
+    like = f"%{q}%"
+    CAP = 500  # har manbadan eng ko'pi; demo/o'rta hajm uchun yetarli
+
+    def _dates(qsel, col):
+        if frm:
+            try:
+                qsel = qsel.where(col >= _day_bounds(frm)[0])
+            except ValueError:
+                pass
+        if to:
+            try:
+                qsel = qsel.where(col < _day_bounds(to)[1])
+            except ValueError:
+                pass
+        return qsel
+
+    ev_cond = or_(Event.text.ilike(like), Event.title.ilike(like), Event.app.ilike(like))
+    ev_total = session.exec(_dates(select(func.count()).select_from(Event).where(ev_cond), Event.occurred_at)).one()
+    ev_rows = session.exec(_dates(select(Event).where(ev_cond), Event.occurred_at)
+                           .order_by(Event.occurred_at.desc()).limit(CAP)).all()
+
+    cf_cond = or_(CapturedFile.filename.ilike(like), CapturedFile.context_title.ilike(like),
+                  CapturedFile.source_url.ilike(like))
+    cf_total = session.exec(_dates(select(func.count()).select_from(CapturedFile).where(cf_cond), CapturedFile.occurred_at)).one()
+    cf_rows = session.exec(_dates(select(CapturedFile).where(cf_cond), CapturedFile.occurred_at)
+                           .order_by(CapturedFile.occurred_at.desc()).limit(CAP)).all()
+
+    merged = []
+    for e in ev_rows:
+        merged.append({
+            "source": "event", "id": e.id, "agent_id": e.agent_id,
+            "channel": e.channel or e.type, "type": e.type,
+            "text": e.text or e.title or "", "app": e.app,
+            "severity": e.severity, "occurred_at": e.occurred_at,
+        })
+    for f in cf_rows:
+        merged.append({
+            "source": "file", "id": f.id, "agent_id": f.agent_id,
+            "channel": f.channel or "file", "type": "file",
+            "text": f.filename, "app": f.context_app,
+            "severity": f.severity, "occurred_at": f.occurred_at,
+        })
+    merged.sort(key=lambda r: r["occurred_at"], reverse=True)
+    total = ev_total + cf_total
+    capped = len(ev_rows) >= CAP or len(cf_rows) >= CAP
+    # CAP tufayli faqat eng yangi 2*CAP natijani sahifalash mumkin
+    return {"items": merged[offset: offset + limit], "total": total,
+            "limit": limit, "offset": offset, "capped": capped,
+            "window": len(merged)}
 
 
 # ---------- Statistika ----------

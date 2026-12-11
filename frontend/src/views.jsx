@@ -355,6 +355,89 @@ function msgContext(e) {
   return t;
 }
 
+// Qidiruv so'zini matnda sariq bilan belgilaydi (Datagaze uslubida)
+function highlight(text, q) {
+  if (!q || !text) return text;
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return text;
+  return (<>{text.slice(0, i)}<mark className="hl">{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>);
+}
+
+function fmtDateTime(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString("uz", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+// Global qidiruv — barcha kanallar (klaviatura/clipboard/telegram/email/veb) + fayllar bo'yicha
+export function GlobalSearch({ amap }) {
+  const [q, setQ] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [res, setRes] = useState(null);   // {items,total,window,capped,q}
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const size = 50;
+
+  async function load(p, query) {
+    setBusy(true);
+    try {
+      const extra = {};
+      if (from) extra.from = from;
+      if (to) extra.to = to;
+      const r = await api.search(query, size, p * size, extra);
+      setRes({ ...r, q: query });
+    } catch { setRes({ items: [], total: 0, q: query }); }
+    finally { setBusy(false); }
+  }
+  function run(e) { e.preventDefault(); const query = q.trim(); if (!query) return; setPage(0); load(0, query); }
+  function goto(p) { setPage(p); load(p, res.q); }
+
+  const total = res?.total || 0;
+  const windowN = res?.window ?? total;          // sahifalash mumkin bo'lgan (eng yangi) qism
+  const pagerTotal = Math.min(total, windowN);
+  const sub = !res ? "Qidiruv so'zini kiriting"
+    : `${total} ta topildi${res.capped ? ` · eng yangi ${windowN} ko'rsatiladi (aniqroq qidiring)` : ""}`;
+
+  return (
+    <div className="view">
+      <p className="note">Barcha ushlangan matn (klaviatura, clipboard, Telegram, e-mail, veb) va fayllar bo'yicha yagona qidiruv. Topilgan so'z <mark className="hl">sariq</mark> bilan belgilanadi.</p>
+      <Panel title="Global qidiruv" sub={sub}
+        right={<form className="toolbar" onSubmit={run} style={{ gap: 8 }}>
+          <input className="select" type="date" value={from} onChange={(e) => setFrom(e.target.value)} title="Dan" />
+          <input className="select" type="date" value={to} onChange={(e) => setTo(e.target.value)} title="Gacha" />
+          <SearchBox value={q} onChange={setQ} placeholder="Matn, fayl nomi, URL..." />
+          <button className="btn-primary" type="submit" disabled={busy}>{busy ? "..." : "Qidirish"}</button>
+        </form>}>
+        {!res ? <Empty>Yuqoridagi maydonga qidiruv so'zini yozing</Empty>
+          : res.items.length === 0 ? <Empty>Ma'lumot topilmadi. Boshqa so'z yoki sana oralig'ini sinang.</Empty>
+          : (
+            <>
+              <div className="tbl-wrap">
+                <table>
+                  <thead><tr><th>Sana va vaqt</th><th>Xodim</th><th>Kanal</th><th>Matn / Fayl</th></tr></thead>
+                  <tbody>
+                    {res.items.map((r) => (
+                      <tr key={`${r.source}-${r.id}`}>
+                        <td className="mono">{fmtDateTime(r.occurred_at)}</td>
+                        <td>{nm(amap, r.agent_id)}</td>
+                        <td>
+                          {r.source === "file" ? "📎 Fayl" : (TYPE_LABEL[r.type] || r.channel)}
+                          {r.app ? <div className="sub">{appLabel(r.app)}</div> : null}
+                        </td>
+                        <td>{highlight(r.text, res.q)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pager page={page} size={size} total={pagerTotal} onPage={goto} />
+            </>
+          )}
+      </Panel>
+    </div>
+  );
+}
+
 export function Messages({ amap }) {
   const [q, setQ] = useState("");
   const [app, setApp] = useState("all");
