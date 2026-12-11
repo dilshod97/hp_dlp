@@ -133,6 +133,24 @@ jobs:
           python tests/smoke/check.py --base http://127.0.0.1:8000 --password $env:ADMIN_PASSWORD `
             --marker $env:MARKER --expect-version $ver --timeout 240 --report "$env:RUNNER_TEMP\smoke-report.json"
 
+      - name: Diagnostika (annotatsiya — GitHub'ga kirmasdan ham ko'rinadi)
+        if: always()
+        shell: pwsh
+        run: |
+          function Note($title, $path, $n) {
+            if (Test-Path $path) {
+              $lines = Get-Content $path -Tail $n | ForEach-Object { ($_ -replace '%','%25') -replace '::',': ' }
+              Write-Host "::notice title=$title::$($lines -join '%0A')"
+            } else { Write-Host "::notice title=$title::(fayl yo'q: $path)" }
+          }
+          Note "agent.log (oxirgi qatorlar)" "agent\dist\agent.log" 30
+          Note "backend xatolari (oxirgi qatorlar)" "$env:RUNNER_TEMP\backend.err.log" 30
+          $p = Get-Process hp-dlp-agent -ErrorAction SilentlyContinue
+          if ($p) { $info = "ishlayapti; PID $($p.Id); RAM $([math]::Round($p.WorkingSet64/1MB)) MB; CPU $([math]::Round($p.CPU,1)) s" } else { $info = "ISHLAMAYAPTI (yiqilgan)" }
+          Write-Host "::notice title=Agent jarayoni::$info"
+          $files = (Get-ChildItem "$HOME\Downloads" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) ($($_.Length))" }) -join ', '
+          Write-Host "::notice title=Downloads papkasi::$files"
+
       - name: Loglarni yig'ish
         if: always()
         shell: pwsh

@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class HelloIn(BaseModel):
@@ -21,15 +21,34 @@ class HelloOut(BaseModel):
     enabled_collectors: list[str] = ["active_window", "keyboard", "usb", "printer", "software", "screenshot"]
 
 
+def _clip(n: int):
+    """Uzun qiymatni RAD ETMASDAN qisqartiradi: bitta uzun xabar butun paketni (va agent
+    navbatini) to'xtatib qo'ymasligi uchun."""
+    def f(v):
+        return v[:n] if isinstance(v, str) else v
+    return f
+
+
 class EventIn(BaseModel):
-    type: str = Field(max_length=32)
-    channel: Optional[str] = Field(default=None, max_length=32)
-    severity: str = Field(default="info", pattern=r"^(info|warn|crit)$")
-    app: Optional[str] = Field(default=None, max_length=255)
-    title: Optional[str] = Field(default=None, max_length=2000)
-    text: Optional[str] = Field(default=None, max_length=50000)
+    type: str
+    channel: Optional[str] = None
+    severity: str = "info"
+    app: Optional[str] = None
+    title: Optional[str] = None
+    text: Optional[str] = None
     details: dict = Field(default_factory=dict)
     occurred_at: Optional[datetime] = None
+
+    _c_type = field_validator("type", mode="before")(_clip(32))
+    _c_channel = field_validator("channel", mode="before")(_clip(32))
+    _c_app = field_validator("app", mode="before")(_clip(255))
+    _c_title = field_validator("title", mode="before")(_clip(2000))
+    _c_text = field_validator("text", mode="before")(_clip(50000))
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _sev(cls, v):
+        return v if v in ("info", "warn", "crit") else "info"
 
 
 class EventsBatchIn(BaseModel):

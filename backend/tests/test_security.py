@@ -240,3 +240,13 @@ def test_security_headers(client):
     r = client.get("/health")
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_oversized_event_is_clipped_not_rejected(client, agent, admin):
+    """Bitta juda uzun xabar butun paketni rad ettirmasligi (agent navbati tiqilmasligi) kerak."""
+    r = client.post("/api/v1/ingest/events", headers=AGENT, json={"agent_uid": agent, "events": [
+        {"type": "telegram", "text": "UZUNXABAR " + "x" * 80000, "severity": "high"},
+        {"type": "keyboard", "text": "oddiy-xabar-778"}]})
+    assert r.status_code == 200 and r.json()["accepted"] == 2
+    ev = client.get("/api/v1/events?q=UZUNXABAR&limit=1", headers=admin).json()["items"][0]
+    assert len(ev["text"]) == 50000 and ev["severity"] == "info"

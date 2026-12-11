@@ -7,7 +7,9 @@ Natija: jadval (stdout), JSON hisobot (--report), GitHub Actions bo'lsa — Step
 Biror majburiy tekshiruv FAIL bo'lsa — exit 1. WARN — ma'lumot uchun (muhit cheklovi).
 """
 import argparse
+import atexit
 import json
+import traceback
 import os
 import sys
 import time
@@ -29,9 +31,47 @@ A = P.parse_args()
 results: list[dict] = []
 
 
+GH = os.environ.get("GITHUB_ACTIONS") == "true"
+
+
 def add(name, status, detail=""):
     results.append({"check": name, "status": status, "detail": str(detail)[:300]})
     print(f"[{status:4}] {name}: {detail}", flush=True)
+    if GH and status in ("FAIL", "WARN"):
+        # Annotatsiya — log'ga kirmasdan ham (login'siz) GitHub sahifasida ko'rinadi
+        level = "error" if status == "FAIL" else "warning"
+        msg = str(detail).replace("%", "%25").replace("\r", "").replace("\n", "%0A")[:500]
+        print(f"::{level} title=Smoke: {name}::{msg}", flush=True)
+
+
+def write_report():
+    """Har qanday holatda (erta chiqish, xato) hisobot va Step Summary yoziladi."""
+    fails = [r for r in results if r["status"] == "FAIL"]
+    try:
+        with open(A.report, "w", encoding="utf-8") as f:
+            json.dump({"marker": A.marker, "results": results, "failed": len(fails)}, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        icon = {"PASS": "✅", "FAIL": "❌", "WARN": "⚠️"}
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(f"## HP DLP — haqiqiy agent smoke-test ({'MUVAFFAQIYATLI' if not fails else f'{len(fails)} ta XATO'})\n\n")
+            f.write("| | Tekshiruv | Tafsilot |\n|---|---|---|\n")
+            for r in results:
+                f.write(f"| {icon[r['status']]} | {r['check']} | {r['detail'].replace('|', '/')} |\n")
+    print(f"\nJami: {len(results)} tekshiruv, {len(fails)} FAIL, {sum(r['status'] == 'WARN' for r in results)} WARN")
+
+
+atexit.register(write_report)
+
+
+def _crash(exc_type, exc, tb):
+    add("Tekshiruv skripti xatosi", "FAIL", "".join(traceback.format_exception(exc_type, exc, tb))[-400:])
+    sys.exit(1)
+
+
+sys.excepthook = _crash
 
 
 def http(path, token=None, method="GET", body=None, raw=False):
@@ -160,17 +200,5 @@ c, d = http("/api/v1/screenshots?limit=1", tok)
 n = (d or {}).get("total", 0) if c == 200 else 0
 add("Skrinshot olindi", "PASS" if n else "WARN", f"{n} ta" + ("" if n else " — CI runner'da interaktiv ekran yo'q bo'lishi mumkin"))
 
-# --- Hisobot ---
-fails = [r for r in results if r["status"] == "FAIL"]
-with open(A.report, "w", encoding="utf-8") as f:
-    json.dump({"marker": A.marker, "results": results, "failed": len(fails)}, f, ensure_ascii=False, indent=2)
-summary = os.environ.get("GITHUB_STEP_SUMMARY")
-if summary:
-    icon = {"PASS": "✅", "FAIL": "❌", "WARN": "⚠️"}
-    with open(summary, "a", encoding="utf-8") as f:
-        f.write(f"## HP DLP — haqiqiy agent smoke-test ({'MUVAFFAQIYATLI' if not fails else f'{len(fails)} ta XATO'})\n\n")
-        f.write("| | Tekshiruv | Tafsilot |\n|---|---|---|\n")
-        for r in results:
-            f.write(f"| {icon[r['status']]} | {r['check']} | {r['detail'].replace('|', '/')} |\n")
-print(f"\nJami: {len(results)} tekshiruv, {len(fails)} FAIL, {sum(r['status'] == 'WARN' for r in results)} WARN")
-sys.exit(1 if fails else 0)
+# --- Natija (hisobotni atexit yozadi) ---
+sys.exit(1 if any(r["status"] == "FAIL" for r in results) else 0)
