@@ -14,8 +14,29 @@ engine = create_engine(settings.database_url, echo=False, connect_args=connect_a
 def init_db() -> None:
     from . import models  # noqa: F401
     SQLModel.metadata.create_all(engine)
+    _migrate()
     _seed_admin()
     _seed_policy()
+
+
+def _migrate() -> None:
+    """create_all mavjud jadvalga ustun qo'shmaydi — yangi ustunlarni shu yerda qo'shamiz."""
+    from sqlalchemy import inspect, text
+    wanted = {
+        "capturedfile": {"content_text": "TEXT", "extract_method": "VARCHAR"},
+        "auditlog": {"ip": "VARCHAR"},
+        "agentrelease": {"signature": "VARCHAR"},
+    }
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in wanted.items():
+            if not insp.has_table(table):
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
+            for col, typ in cols.items():
+                if col not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
+                    log.info("Migratsiya: %s.%s qo'shildi", table, col)
 
 
 def _seed_policy() -> None:

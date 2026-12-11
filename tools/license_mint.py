@@ -106,6 +106,17 @@ def cmd_issue(args):
         print(out)
 
 
+def cmd_sign_release(args):
+    """Agent exe relizini imzolash: imzo sha256 (hex) ustidan. Panelga yuklashda "Imzo" maydoniga qo'yiladi."""
+    import hashlib
+    data = open(args.file, "rb").read()
+    sha = hashlib.sha256(data).hexdigest()
+    sig = base64.b64encode(_load_priv(args.key).sign(sha.encode())).decode()
+    print(f"fayl:   {args.file} ({len(data)} bayt)")
+    print(f"sha256: {sha}")
+    print(f"IMZO:   {sig}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="HP DLP litsenziya chiqarish (vendor)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -125,6 +136,11 @@ def main():
     i.add_argument("--bind-hw", default="", help="server hardware_fingerprint (ixtiyoriy)")
     i.add_argument("--out", default="", help="chiqish fayli (bo'sh — ekranga)")
     i.set_defaults(func=cmd_issue)
+
+    r = sub.add_parser("sign-release", help="Agent exe relizini imzolash (avtomatik yangilanish uchun)")
+    r.add_argument("--key", required=True, help="Maxfiy kalit fayli (private.key)")
+    r.add_argument("--file", required=True, help="hp-dlp-agent.exe")
+    r.set_defaults(func=cmd_sign_release)
 
     args = ap.parse_args()
     args.func(args)

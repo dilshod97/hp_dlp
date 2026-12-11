@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
-from ..auth import require_role, hash_password
+from ..auth import require_role, hash_password, password_problem
 from ..audit import record
 from ..database import get_session
 from ..models import User
@@ -22,6 +22,10 @@ def list_users(ctx: dict = Depends(require_role("superadmin")), session: Session
 def create_user(payload: UserCreate, ctx: dict = Depends(require_role("superadmin")), session: Session = Depends(get_session)):
     if payload.role not in ROLES:
         raise HTTPException(status_code=400, detail="Noto'g'ri rol")
+    if not payload.username or len(payload.username) > 64:
+        raise HTTPException(status_code=400, detail="Login noto'g'ri")
+    if (prob := password_problem(payload.password)):
+        raise HTTPException(status_code=400, detail=prob)
     if session.exec(select(User).where(User.username == payload.username)).first():
         raise HTTPException(status_code=400, detail="Bunday login mavjud")
     user = User(username=payload.username, password_hash=hash_password(payload.password), role=payload.role)
@@ -38,6 +42,8 @@ def update_user(user_id: int, payload: UserUpdate, ctx: dict = Depends(require_r
     if not user:
         raise HTTPException(status_code=404, detail="Foydalanuvchi topilmadi")
     if payload.password:
+        if (prob := password_problem(payload.password)):
+            raise HTTPException(status_code=400, detail=prob)
         user.password_hash = hash_password(payload.password)
     if payload.role:
         if payload.role not in ROLES:

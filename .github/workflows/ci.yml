@@ -1,0 +1,157 @@
+name: CI — testlar va haqiqiy agent (exe) sinovi
+
+# Har push'da:
+#   1) backend-tests  (Ubuntu): pytest — xavfsizlik va funksional testlar (OCR bilan),
+#                     kutubxonalar zaifligi skaneri (pip-audit, npm audit), panel build.
+#   2) windows-exe-smoke (Windows): HAQIQIY hp-dlp-agent.exe quriladi va ishga tushiriladi,
+#                     backend'ga ulanadi; Downloads'ga test hujjatlar (docx/xlsx/pdf/skan) tashlanadi;
+#                     tests/smoke/check.py hammasini API orqali tekshiradi. Natija — "Summary" va artifact'larda.
+
+on:
+  push:
+    paths: ["agent/**", "backend/**", "frontend/**", "tests/**", ".github/workflows/ci.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Tesseract OCR (o'zbek, rus, ingliz)
+        run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr tesseract-ocr-uzb tesseract-ocr-uzb-cyrl tesseract-ocr-rus
+
+      - name: Kutubxonalar
+        run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+
+      - name: pytest (xavfsizlik + funksional)
+        working-directory: backend
+        run: python -m pytest -v tests
+
+      - name: Kutubxonalar zaifligi (pip-audit)
+        continue-on-error: true
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements.txt -r agent/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Panel build + npm audit
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm audit --omit=dev || true
+
+  windows-exe-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      AGENT_API_KEY: ci-agent-key-0123456789abcdef
+      SECRET_KEY: ci-secret-0123456789abcdef0123456789
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: CiAdminPass2026
+      HP_ENV: dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Kutubxonalar (agent + backend)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agent/requirements.txt -r agent/requirements-windows.txt pyinstaller
+          pip install -r backend/requirements.txt
+
+      - name: Exe qurish (PyInstaller) — sotuvdagi bilan bir xil sozlamalar
+        working-directory: agent
+        run: >
+          pyinstaller --onefile --name hp-dlp-agent --noconsole
+          --hidden-import win32timezone
+          --collect-submodules pynput
+          --collect-submodules watchdog
+          --collect-submodules uiautomation
+          --collect-all comtypes
+          --add-data "config.example.json;."
+          main.py
+
+      - name: Backend'ni ishga tushirish
+        shell: pwsh
+        run: |
+          $env:DATABASE_URL = "sqlite:///$($env:RUNNER_TEMP -replace '\\','/')/ci.db"
+          $env:MEDIA_DIR = "$env:RUNNER_TEMP\media"
+          $env:LICENSE_FILE = "$env:RUNNER_TEMP\none.key"
+          Start-Process -FilePath python -ArgumentList "-m","uvicorn","app.main:app","--host","127.0.0.1","--port","8000" `
+            -WorkingDirectory backend -RedirectStandardOutput "$env:RUNNER_TEMP\backend.out.log" `
+            -RedirectStandardError "$env:RUNNER_TEMP\backend.err.log"
+          for ($i = 0; $i -lt 60; $i++) {
+            try { if ((Invoke-WebRequest http://127.0.0.1:8000/health -UseBasicParsing).StatusCode -eq 200) { Write-Host "backend tayyor"; exit 0 } } catch {}
+            Start-Sleep 2
+          }
+          Get-Content "$env:RUNNER_TEMP\backend.err.log"; exit 1
+
+      - name: Haqiqiy exe'ni ishga tushirish
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$HOME\Downloads", "$HOME\Documents", "$HOME\Desktop" | Out-Null
+          $env:HP_SERVER_URL = "http://127.0.0.1:8000"
+          $env:HP_API_KEY = $env:AGENT_API_KEY
+          $env:HP_FULL_NAME = "CI Windows runner"
+          $env:HP_COLLECTORS = "active_window,keyboard,usb,printer,software,clipboard,file_monitor,web,files,screenshot"
+          $env:HP_POLL_INTERVAL_SEC = "3"
+          $env:HP_SCREENSHOT_INTERVAL_SEC = "20"
+          $p = Start-Process -FilePath "agent\dist\hp-dlp-agent.exe" -WorkingDirectory "agent\dist" -PassThru
+          Start-Sleep 25
+          if ($p.HasExited) { Write-Host "AGENT YIQILDI (exit $($p.ExitCode))"; Get-Content agent\dist\agent.log -ErrorAction SilentlyContinue; exit 1 }
+          Write-Host "agent ishlayapti, PID $($p.Id)"
+
+      - name: Test hujjatlarni Downloads'ga tashlash (docx, xlsx, pdf, skan pdf)
+        shell: pwsh
+        run: |
+          $env:MARKER = "CI$($env:GITHUB_RUN_ID)"
+          "MARKER=$env:MARKER" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          python tests/smoke/make_fixtures.py "$HOME\Downloads" $env:MARKER
+
+      - name: Tekshiruv (API orqali)
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path agent/core/version.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
+          python tests/smoke/check.py --base http://127.0.0.1:8000 --password $env:ADMIN_PASSWORD `
+            --marker $env:MARKER --expect-version $ver --timeout 240 --report "$env:RUNNER_TEMP\smoke-report.json"
+
+      - name: Loglarni yig'ish
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          Copy-Item agent\dist\agent.log* logs\ -ErrorAction SilentlyContinue
+          Copy-Item "$env:RUNNER_TEMP\backend.*.log" logs\ -ErrorAction SilentlyContinue
+          Copy-Item "$env:RUNNER_TEMP\smoke-report.json" logs\ -ErrorAction SilentlyContinue
+          Get-Process hp-dlp-agent -ErrorAction SilentlyContinue | Stop-Process -Force
+          Write-Host "--- agent.log (oxiri) ---"; Get-Content agent\dist\agent.log -Tail 40 -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-smoke-logs
+          path: logs/
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: hp-dlp-agent-exe-tested
+          path: agent/dist/hp-dlp-agent.exe

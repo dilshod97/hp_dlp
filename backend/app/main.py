@@ -2,14 +2,16 @@
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import init_db
 from . import licensing
-from .routers import ingest, dashboard, auth_router, users, updates
+from .routers import ingest, dashboard, auth_router, users, updates, messenger, media
+
+# Production'da zaif/standart sirlar bilan server ishga tushmaydi (import paytida — eng erta)
+settings.enforce()
 
 
 @asynccontextmanager
@@ -24,25 +26,39 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="HP DLP API", version="0.1.0", lifespan=lifespan)
+# Production'da API xaritasi (/docs, /openapi.json) ochiq qoldirilmaydi
+_docs = {} if not settings.is_production else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="HP DLP API", version="0.7.0", lifespan=lifespan, **_docs)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,            # token Authorization sarlavhasida — cookie kerak emas
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("Cache-Control", "no-store")
+    return resp
+
 
 app.include_router(auth_router.router)
 app.include_router(users.router)
 app.include_router(updates.router)
 app.include_router(ingest.router)
 app.include_router(dashboard.router)
+app.include_router(messenger.router)
+app.include_router(media.router)        # skrinshot/fayllar — faqat imzolangan havola orqali
 
-# Skrinshotlarni panelda ko'rsatish uchun (keyinroq token bilan himoyalanadi).
 os.makedirs(settings.media_dir, exist_ok=True)
-app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")
+# DIQQAT: /media endi ochiq mount qilinmaydi (oldin har kim token'siz fayllarni ocha olardi).
 
 
 @app.get("/health")

@@ -127,7 +127,9 @@ def _parse_date(s: Optional[str]) -> Optional[date]:
 def evaluate(license_path: str, pubkey_b64: str, bind_hardware: bool = True,
              dev_max_agents: int = DEV_MAX_AGENTS) -> LicenseStatus:
     """Litsenziya faylini o'qib, imzo/muddat/apparatni tekshiradi va holat qaytaradi."""
-    pubkey_b64 = (pubkey_b64 or EMBEDDED_PUBKEY_B64 or "").strip()
+    # Kodga joylangan vendor kaliti DOIM ustun: mijoz env orqali o'z kalitini qo'yib
+    # "cheksiz" litsenziya yasay olmasligi uchun. Env/config faqat dev'da (kalit joylanmagan).
+    pubkey_b64 = (EMBEDDED_PUBKEY_B64 or pubkey_b64 or "").strip()
 
     # 1) Ochiq kalit yo'q yoki fayl yo'q -> DEV rejimi (crash yo'q)
     if not pubkey_b64:

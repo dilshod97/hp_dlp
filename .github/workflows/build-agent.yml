@@ -37,7 +37,8 @@ jobs:
         run: |
           # config.json bo'lmasa, config.example.json dan olinadi (repo'dagi IP/kalit).
           if (-not (Test-Path config.json)) { Copy-Item config.example.json config.json }
-          Get-Content config.json
+          # Xavfsizlik: config (server manzili, agent kaliti) CI logiga CHIQARILMAYDI
+          Write-Host "config.json tayyor ($((Get-Item config.json).Length) bayt)"
 
       - name: Exe (PyInstaller)
         run: >

@@ -12,8 +12,15 @@ async function req(path, { method = "GET", body } = {}) {
     headers: { Authorization: `Bearer ${getToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`${res.status}`);
+  if (!res.ok) throw await httpError(res);
   return res.json();
+}
+
+// Xato: e.message = HTTP kod, e.detail = server tushuntirishi (bo'lsa)
+async function httpError(res) {
+  const err = new Error(`${res.status}`);
+  try { const j = await res.json(); err.detail = typeof j.detail === "string" ? j.detail : ""; } catch { /* */ }
+  return err;
 }
 
 const qs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
@@ -27,42 +34,62 @@ export const api = {
     if (!res.ok) throw new Error(`${res.status}`);
     return res.json();
   },
-  overview: () => req("/api/v1/stats/overview"),
-  eventTypes: (hours = 24) => req(`/api/v1/stats/event-types?hours=${hours}`),
-  appUsage: (agentId, hours = 24) => req(`/api/v1/stats/app-usage?${qs({ hours, agent_id: agentId })}`),
-  siteUsage: (agentId, hours = 24) => req(`/api/v1/stats/site-usage?${qs({ hours, agent_id: agentId })}`),
+  overview: (extra = {}) => req(`/api/v1/stats/overview?${qs(extra)}`),
+  eventTypes: (hours = 24, extra = {}) => req(`/api/v1/stats/event-types?${qs({ hours, ...extra })}`),
+  appUsage: (agentId, hours = 24, extra = {}) => req(`/api/v1/stats/app-usage?${qs({ hours, agent_id: agentId, ...extra })}`),
+  siteUsage: (agentId, hours = 24, extra = {}) => req(`/api/v1/stats/site-usage?${qs({ hours, agent_id: agentId, ...extra })}`),
   messageApps: () => req("/api/v1/stats/message-apps"),
-  worktime: (day) => req(`/api/v1/stats/worktime?${qs({ day })}`),
+  worktime: (day, extra = {}) => req(`/api/v1/stats/worktime?${qs({ day, ...extra })}`),
   agents: (limit = 200, offset = 0) => req(`/api/v1/agents?${qs({ limit, offset })}`),
   updateAgent: (id, body) => req(`/api/v1/agents/${id}`, { method: "PATCH", body }),
   events: (limit = 25, offset = 0, extra = {}) => req(`/api/v1/events?${qs({ limit, offset, ...extra })}`),
-  screenshots: (limit = 24, offset = 0, agentId) => req(`/api/v1/screenshots?${qs({ limit, offset, agent_id: agentId })}`),
-  files: (limit = 25, offset = 0) => req(`/api/v1/files?${qs({ limit, offset })}`),
-  detections: (limit = 25, offset = 0) => req(`/api/v1/detections?${qs({ limit, offset })}`),
+  event: (id) => req(`/api/v1/events/${id}`),
+  screenshots: (limit = 24, offset = 0, agentId, extra = {}) => req(`/api/v1/screenshots?${qs({ limit, offset, agent_id: agentId, ...extra })}`),
+  files: (limit = 25, offset = 0, extra = {}) => req(`/api/v1/files?${qs({ limit, offset, ...extra })}`),
+  detections: (limit = 25, offset = 0, extra = {}) => req(`/api/v1/detections?${qs({ limit, offset, ...extra })}`),
   search: (q, limit = 50, offset = 0, extra = {}) => req(`/api/v1/search?${qs({ q, limit, offset, ...extra })}`),
+  messengerChats: (extra = {}) => req(`/api/v1/messenger/chats?${qs(extra)}`),
+  messengerMessages: (agentId, chat, limit = 300, extra = {}) => req(`/api/v1/messenger/messages?${qs({ agent_id: agentId, chat, limit, ...extra })}`),
+  // Token bilan yuklab olish (audit jurnaliga yoziladi): blob -> brauzer "Saqlash"
+  downloadFile: async (id, filename) => {
+    const res = await fetch(`${BASE}/api/v1/files/${id}/download`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new Error(`${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = filename || "file";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  },
   getPolicy: () => req("/api/v1/policy"),
   updatePolicy: (body) => req("/api/v1/policy", { method: "PUT", body }),
   fileOpen: (id) => req(`/api/v1/files/${id}`),
-  audit: (limit = 25, offset = 0) => req(`/api/v1/audit?${qs({ limit, offset })}`),
+  audit: (limit = 25, offset = 0, extra = {}) => req(`/api/v1/audit?${qs({ limit, offset, ...extra })}`),
   users: () => req("/api/v1/users"),
   createUser: (body) => req("/api/v1/users", { method: "POST", body }),
   updateUser: (id, body) => req(`/api/v1/users/${id}`, { method: "PATCH", body }),
   deleteUser: (id) => req(`/api/v1/users/${id}`, { method: "DELETE" }),
   cleanup: (days) => req(`/api/v1/maintenance/cleanup${days ? `?days=${days}` : ""}`, { method: "POST" }),
   releases: () => req("/api/v1/agent/releases"),
-  uploadRelease: async (version, notes, file) => {
+  uploadRelease: async (version, notes, file, signature = "") => {
     const fd = new FormData();
     fd.append("version", version);
     fd.append("notes", notes || "");
+    fd.append("signature", signature || "");
     fd.append("file", file);
     const res = await fetch(`${BASE}/api/v1/agent/releases`, {
       method: "POST",
       headers: { Authorization: `Bearer ${getToken()}` },
       body: fd,
     });
-    if (!res.ok) throw new Error(`${res.status}`);
+    if (!res.ok) throw await httpError(res);
     return res.json();
   },
 };
+
+// Faqat http/https havolalarni bosiladigan qilamiz: "javascript:" kabi manzillar (XSS) — oddiy matn
+export function safeHref(u) {
+  try { const x = new URL(String(u)); return x.protocol === "http:" || x.protocol === "https:" ? x.href : null; }
+  catch { return null; }
+}
 
 export function mediaUrl(url) { return `${BASE}${url}`; }

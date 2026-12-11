@@ -125,6 +125,9 @@ class WindowsKeyboard(Collector):
       - oyna/chat almashganда,
       - buffer juda kattalashganда.
     Backspace hisobga olinadi; boshqaruv belgilari (Ctrl+C/V) o'tkazib yuboriladi.
+
+    Maxfiylik: PAROL maydonlarida (UI Automation IsPassword) terilgan belgilar YOZILMAYDI —
+    fon oqimi har 250 ms da fokusdagi maydonni tekshiradi.
     """
     name = "keyboard"
 
@@ -136,7 +139,33 @@ class WindowsKeyboard(Collector):
         self._last_key = time.time()
         self._flush_pending = False   # Enter bosildi -> yuborish kerak
         self._ctx = None              # matn qaysi oyna/chatда yozilmoqda
+        self._in_password = False     # fokus parol maydonidami
+        self._start_password_watch()
         self._start_listener()
+
+    def _start_password_watch(self):
+        """Fokusdagi element parol maydonimi — fon oqimida (UIA COM shu oqimda ishga tushiriladi)."""
+        def loop():
+            try:
+                import uiautomation as auto
+            except ImportError:
+                return
+            try:
+                with auto.UIAutomationInitializerInThread():
+                    while True:
+                        try:
+                            el = auto.GetFocusedControl()
+                            pw = bool(el and el.GetPropertyValue(auto.PropertyId.IsPasswordProperty))
+                        except Exception:  # noqa: BLE001
+                            pw = False
+                        if pw and not self._in_password:
+                            with self._lock:
+                                self._flush_pending = True   # parolgacha yozilgan matn alohida yuborilsin
+                        self._in_password = pw
+                        time.sleep(0.25)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Parol maydoni kuzatuvi ishlamadi: %s", e)
+        threading.Thread(target=loop, daemon=True, name="pw-watch").start()
 
     def _start_listener(self):
         try:
@@ -148,6 +177,8 @@ class WindowsKeyboard(Collector):
         def on_press(key):
             try:
                 from pynput import keyboard as kb
+                if self._in_password:
+                    return   # parol maydoni — hech narsa yozilmaydi
                 with self._lock:
                     self._last_key = time.time()
                     if key == kb.Key.space:

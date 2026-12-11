@@ -3,8 +3,10 @@
 Butun quvurni (agent → server → panel) Windows'siz sinab ko'rish imkonini beradi.
 Har bir soxta kolektor haqiqiy kolektor bilan bir xil hodisa formatini qaytaradi.
 """
+import io
 import random
 import time
+import zipfile
 
 from .base import Collector, FileProvider, now_iso
 
@@ -16,6 +18,18 @@ _APPS = [
     ("OUTLOOK.EXE", "Kiruvchi xatlar — Outlook"),
 ]
 
+# Telegram chatlari (demo). Haqiqiy agentda chat nomi Telegram oyna sarlavhasidan olinadi:
+# "Alisher Karimov — Telegram" -> "Alisher Karimov".
+_TG_CHATS = ["Ish guruhi", "Alisher Karimov", "Buxgalteriya", "Dilnoza (HR)", "Rahbariyat", "Sardor Xasanov"]
+
+
+def _pick_app():
+    """Tasodifiy oyna; Telegram bo'lsa — tasodifiy chat sarlavhasi bilan."""
+    app, title = random.choice(_APPS)
+    if app == "Telegram.exe":
+        title = f"{random.choice(_TG_CHATS)} — Telegram"
+    return app, title
+
 
 class MockActiveWindow(Collector):
     """Faol oyna almashganda, tark etilgan oynada sarflangan vaqtni (duration_sec) qaytaradi."""
@@ -26,7 +40,7 @@ class MockActiveWindow(Collector):
         self._since = time.time()
 
     def poll(self) -> list[dict]:
-        app, title = random.choice(_APPS)
+        app, title = _pick_app()
         if self._cur is None:
             self._cur = (app, title)
             self._since = time.time()
@@ -62,7 +76,7 @@ class MockKeyboard(Collector):
         if time.time() < self._next:
             return []
         self._next = time.time() + random.randint(8, 15)
-        app, title = random.choice(_APPS)
+        app, title = _pick_app()
         return [{
             "type": "keyboard", "severity": "info",
             "app": app, "title": title,
@@ -145,12 +159,46 @@ class MockSoftware(Collector):
         }]
 
 
+def _ooxml(files: dict) -> bytes:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return b.getvalue()
+
+
+_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def _docx(paras: list[str]) -> bytes:
+    body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paras)
+    return _ooxml({"[Content_Types].xml": "<Types/>", "word/document.xml": f"<w:document {_W}><w:body>{body}</w:body></w:document>"})
+
+
+def _xlsx(cells: list[str]) -> bytes:
+    sst = "".join(f"<si><t>{c}</t></si>" for c in cells)
+    return _ooxml({"[Content_Types].xml": "<Types/>", "xl/workbook.xml": "<workbook/>", "xl/sharedStrings.xml": f"<sst>{sst}</sst>",
+                   "xl/worksheets/sheet1.xml": "<worksheet><sheetData/></worksheet>"})
+
+
+# Ofis hujjatlari (demo): ichidagi matn serverda o'qilib DLP'dan o'tadi
+_DOCS = [
+    ("PAga xatga 2-ilovasi.docx", "telegram", _docx(["PAga xatga 2-ilovasi", "Maxfiy: Rais buyrug'i loyihasi", "Javobgar: Karimov A., pasport AA1234567"])),
+    ("Korrupsiyaviy xavf xaritasi 2027.xlsx", "telegram", _xlsx(["Korrupsiyaviy xavf xaritasi 2027", "Pora xavfi: yuqori", "karta 8600 1234 5678 9012"])),
+    ("Buyruq loyihasi 2027.docx", "usb", _docx(["BUYRUQ loyihasi", "Shartnoma summasi 450 mln so'm", "tarqatish taqiqlanadi"])),
+]
+_DOC_MIME = {".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+             ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+
 class MockFiles(FileProvider):
     """Vaqti-vaqti bilan soxta "ushlangan fayl" (matnli hujjat) qaytaradi."""
     name = "files"
     _FILES = [
         ("maxfiy_hisobot.txt", "usb",
          "MAXFIY\nQ3 moliyaviy hisobot\nDaromad: 1 250 000 000 so'm\nXarajat: 980 000 000 so'm"),
+        ("buyruq_loyihasi.txt", "telegram",
+         "BUYRUQ LOYIHASI\n1. Xodimlar ro'yxatini yangilash\n2. Hisobotni 25-sanagacha topshirish"),
         ("mijozlar.csv", "telegram",
          "ism,telefon,shahar\nAli,+99890xxxxxxx,Toshkent\nVali,+99891xxxxxxx,Samarqand"),
         ("shartnoma_qoralama.txt", "email",
@@ -165,14 +213,20 @@ class MockFiles(FileProvider):
         if time.time() < self._next:
             return None
         self._next = time.time() + self.interval_sec
-        name, channel, body = random.choice(self._FILES)
+        if random.random() < 0.5:                       # yarmi — ofis hujjati
+            name, channel, data = random.choice(_DOCS)
+            mime = _DOC_MIME[name[name.rfind("."):]]
+        else:
+            name, channel, body = random.choice(self._FILES)
+            data, mime = body.encode("utf-8"), "text/plain"
         folders = ["C:/Users/user/Downloads", "C:/Users/user/Documents", "D:/ish"]
         source_path = f"{random.choice(folders)}/{name}"
         return {
-            "data": body.encode("utf-8"), "filename": name, "mime": "text/plain",
+            "data": data, "filename": name, "mime": mime,
             "channel": channel, "source_path": source_path,
             "source_url": "https://example.uz/files/" + name,
-            "context_app": "chrome.exe", "context_title": "Namuna sahifa",
+            "context_app": "Telegram.exe" if channel == "telegram" else "chrome.exe",
+            "context_title": f"{random.choice(_TG_CHATS)} — Telegram" if channel == "telegram" else "Namuna sahifa",
         }
 
 
@@ -199,7 +253,7 @@ class MockClipboardFiles(FileProvider):
             return None
         self._next = time.time() + self.interval_sec
         name, body = random.choice(self._FILES)
-        app, title = random.choice(_APPS)
+        app, title = _pick_app()
         return {
             "data": body.encode("utf-8"), "filename": name, "mime": "text/plain",
             "channel": "clipboard", "source_path": f"C:/Users/user/Documents/{name}",
@@ -224,7 +278,7 @@ class MockClipboard(Collector):
         if time.time() < self._next:
             return []
         self._next = time.time() + random.randint(14, 22)
-        app, _ = random.choice(_APPS)
+        app, _ = _pick_app()
         return [{
             "type": "clipboard", "channel": "clipboard", "severity": "info",
             "app": app, "text": random.choice(self._SAMPLES),
@@ -283,7 +337,10 @@ class MockWeb(Collector):
 class MockTelegram(Collector):
     """Soxta Telegram yozishmasi (demo)."""
     name = "telegram"
-    _MSGS = ["shartnoma faylini yubor", "pora masalasi hal bo'ldi", "ertaga uchrashamiz", "hisobotni tashla"]
+    _IN = ["shartnoma faylini yubor", "pora masalasi hal bo'ldi", "ertaga uchrashamiz", "hisobotni tashla",
+           "Assalomu alaykum, hujjat tayyormi?", "rahbariyat kutyapti", "soat 3 da yig'ilish", "ok, qabul qildim"]
+    _OUT = ["hozir yuboraman", "tayyor, tekshirib ko'ring", "ertaga beraman", "maxfiy, hech kimga bermang",
+            "rahmat", "fayl biriktirildi", "karta raqami 8600 1234 5678 9012"]
 
     def __init__(self):
         self._next = time.time() + random.randint(16, 24)
@@ -292,10 +349,12 @@ class MockTelegram(Collector):
         if time.time() < self._next:
             return []
         self._next = time.time() + random.randint(16, 24)
+        chat = random.choice(_TG_CHATS)
+        direction = "in" if random.random() < 0.6 else "out"
         return [{
             "type": "telegram", "channel": "telegram", "severity": "info",
-            "app": "Telegram.exe", "text": random.choice(self._MSGS),
-            "occurred_at": now_iso(), "details": {"source": "mock"},
+            "app": "Telegram.exe", "title": chat, "text": random.choice(self._OUT if direction == "out" else self._IN),
+            "occurred_at": now_iso(), "details": {"chat": chat, "direction": direction, "source": "mock"},
         }]
 
 

@@ -6,12 +6,12 @@ from pydantic import BaseModel, Field
 
 
 class HelloIn(BaseModel):
-    agent_uid: str
-    hostname: str
-    full_name: Optional[str] = None
-    ip_address: Optional[str] = None
-    os_name: Optional[str] = None
-    agent_version: Optional[str] = None
+    agent_uid: str = Field(min_length=8, max_length=64)
+    hostname: str = Field(max_length=255)
+    full_name: Optional[str] = Field(default=None, max_length=255)
+    ip_address: Optional[str] = Field(default=None, max_length=64)
+    os_name: Optional[str] = Field(default=None, max_length=128)
+    agent_version: Optional[str] = Field(default=None, max_length=32)
 
 
 class HelloOut(BaseModel):
@@ -22,19 +22,19 @@ class HelloOut(BaseModel):
 
 
 class EventIn(BaseModel):
-    type: str
-    channel: Optional[str] = None
-    severity: str = "info"
-    app: Optional[str] = None
-    title: Optional[str] = None
-    text: Optional[str] = None
+    type: str = Field(max_length=32)
+    channel: Optional[str] = Field(default=None, max_length=32)
+    severity: str = Field(default="info", pattern=r"^(info|warn|crit)$")
+    app: Optional[str] = Field(default=None, max_length=255)
+    title: Optional[str] = Field(default=None, max_length=2000)
+    text: Optional[str] = Field(default=None, max_length=50000)
     details: dict = Field(default_factory=dict)
     occurred_at: Optional[datetime] = None
 
 
 class EventsBatchIn(BaseModel):
-    agent_uid: str
-    events: list[EventIn]
+    agent_uid: str = Field(min_length=8, max_length=64)
+    events: list[EventIn] = Field(max_length=5000)
 
 
 class EventOut(BaseModel):
@@ -51,8 +51,8 @@ class EventOut(BaseModel):
 
 
 class LoginIn(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=120)
+    password: str = Field(max_length=256)
 
 
 class TokenOut(BaseModel):
@@ -81,6 +81,8 @@ class FileOut(BaseModel):
     channel: Optional[str]
     severity: str
     occurred_at: datetime
+    extract_method: Optional[str] = None   # hujjat matni qanday olingan (docx/pdf/ocr-pdf/...)
+    text: Optional[str] = None             # hujjat ichidagi matn (faqat bitta faylni ochganda)
 
 
 class ScreenshotOut(BaseModel):
@@ -108,6 +110,7 @@ class AgentOut(BaseModel):
 class VersionOut(BaseModel):
     version: Optional[str] = None
     sha256: Optional[str] = None
+    signature: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
 
@@ -117,6 +120,7 @@ class ReleaseOut(BaseModel):
     version: str
     filename: str
     sha256: str
+    signature: Optional[str] = None
     notes: Optional[str]
     created_at: datetime
 
@@ -149,11 +153,11 @@ class PolicyOut(BaseModel):
 
 
 class PolicyUpdate(BaseModel):
-    keywords: Optional[str] = None
+    keywords: Optional[str] = Field(default=None, max_length=20000)
     detect_cards: Optional[bool] = None
     detect_passport: Optional[bool] = None
     block_usb: Optional[bool] = None
-    retention_days: Optional[int] = None
+    retention_days: Optional[int] = Field(default=None, ge=7, le=3650)   # 0/salbiy -> hammasi o'chib ketardi
 
 
 class UserOut(BaseModel):
@@ -181,6 +185,7 @@ class AuditOut(BaseModel):
     actor: str
     action: str
     target: Optional[str]
+    ip: Optional[str] = None
     created_at: datetime
 
 

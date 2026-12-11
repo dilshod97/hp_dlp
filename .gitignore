@@ -37,3 +37,9 @@ license.key.new
 # Agent lokal log fayllari
 agent/*.log
 agent/*.log.*
+
+# Test keshlari
+.pytest_cache/
+
+# Agent noyob ID (har kompyuterda o'ziniki)
+agent/.agent_uid

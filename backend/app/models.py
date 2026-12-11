@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlmodel import SQLModel, Field, Column, JSON
+from sqlmodel import SQLModel, Field, Column, JSON, Text
 
 
 def utcnow() -> datetime:
@@ -64,6 +64,8 @@ class CapturedFile(SQLModel, table=True):
     mime: Optional[str] = None
     channel: Optional[str] = None          # usb, file, ...
     severity: str = Field(default="info")
+    content_text: Optional[str] = Field(default=None, sa_column=Column(Text))  # hujjat ichidagi matn (docx/pdf/OCR)
+    extract_method: Optional[str] = None   # text | docx | xlsx | pptx | pdf | ocr-pdf | ocr | legacy
     occurred_at: datetime = Field(default_factory=utcnow, index=True)
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -86,6 +88,7 @@ class AgentRelease(SQLModel, table=True):
     filename: str
     path: str                                       # media ichidagi yo'l
     sha256: str
+    signature: Optional[str] = None                 # Ed25519 imzo (sha256 hex ustidan, vendor oflayn imzolaydi)
     notes: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -96,6 +99,7 @@ class AuditLog(SQLModel, table=True):
     actor: str                        # foydalanuvchi nomi
     action: str                       # login, policy_update, agent_update, user_create, file_view ...
     target: Optional[str] = None      # nimaga nisbatan
+    ip: Optional[str] = None          # qaysi manzildan
     created_at: datetime = Field(default_factory=utcnow, index=True)
 
 

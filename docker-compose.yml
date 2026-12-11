@@ -26,6 +26,11 @@ services:
   backend:
     build: ./backend
     environment:
+      # DIQQAT: haqiqiy o'rnatishda HP_ENV=production qo'ying va quyidagi sirlarni kuchli
+      # tasodifiy qiymatlar bilan bering (openssl rand -hex 32). production'da standart sirlar
+      # bilan server ISHGA TUSHMAYDI. "dev" — faqat lokal sinov uchun.
+      HP_ENV: ${HP_ENV:-dev}
+      RELEASE_PUBKEY: ${RELEASE_PUBKEY:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-hpdlp}:${POSTGRES_PASSWORD:-hpdlp-dev-pass}@db:5432/${POSTGRES_DB:-hp_dlp}
       AGENT_API_KEY: ${AGENT_API_KEY:-dev-agent-key-change-me}
       SECRET_KEY: ${SECRET_KEY:-dev-secret-change-me}

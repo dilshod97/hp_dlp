@@ -1,7 +1,11 @@
 """Agentni avtomatik yangilash.
 
 Serverdan eng yangi versiyani so'raydi; yangiroq bo'lsa, exe'ni yuklab,
-SHA256 ni tekshirib, o'zini almashtiradi va qayta ishga tushadi.
+SHA256 va VENDOR IMZOSINI (Ed25519) tekshirib, o'zini almashtiradi va qayta ishga tushadi.
+
+Xavfsizlik: imzo agentga JOYLANGAN ochiq kalit (RELEASE_PUBKEY_B64) bilan tekshiriladi.
+Server buzilsa yoki tarmoqda aloqa o'rtada tutilsa ham — vendor maxfiy kalitisiz
+soxta exe o'rnatilmaydi. Kalit joylanmagan bo'lsa — avtomatik yangilanish O'CHIQ (xavfsiz standart).
 
 Faqat PyInstaller bilan .exe qilingan Windows agentda haqiqiy almashtirish bo'ladi.
 Boshqa holatda (dev/mock) faqat "yangilanish bor" deb log yoziladi.
@@ -13,6 +17,10 @@ import subprocess
 import sys
 
 log = logging.getLogger("agent.updater")
+
+# Vendor reliz imzolash kalitining OCHIQ qismi (base64, 32 bayt). Build paytida joylanadi:
+# tools/license_mint.py genkey -> public.b64. Bo'sh bo'lsa avtomatik yangilanish ishlamaydi.
+RELEASE_PUBKEY_B64 = ""
 
 IS_FROZEN = getattr(sys, "frozen", False)
 IS_WINDOWS = sys.platform.startswith("win")
@@ -37,6 +45,21 @@ def cleanup_old() -> None:
         pass
 
 
+def _pubkey() -> str:
+    return (RELEASE_PUBKEY_B64 or os.environ.get("HP_RELEASE_PUBKEY", "")).strip()
+
+
+def verify_signature(sha256_hex: str, signature_b64: str, pubkey_b64: str) -> bool:
+    try:
+        import base64
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(pubkey_b64)).verify(
+            base64.b64decode(signature_b64), sha256_hex.encode())
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def check_and_update(client, current_version: str) -> bool:
     """Yangilanish bo'lsa bajaradi. True qaytarsa — jarayon qayta ishga tushirilmoqda."""
     info = client.get_latest_version()
@@ -47,14 +70,26 @@ def check_and_update(client, current_version: str) -> bool:
         return False
 
     log.info("Yangi versiya mavjud: %s (joriy %s)", latest, current_version)
+    pub = _pubkey()
+    expected = (info.get("sha256") or "").lower()
+    signature = info.get("signature") or ""
+    if not pub:
+        log.warning("Reliz ochiq kaliti joylanmagan — avtomatik yangilanish o'chiq (xavfsizlik)")
+        return False
+    if not expected or not signature:
+        log.error("Relizda sha256 yoki imzo yo'q — yangilanish rad etildi")
+        return False
+    if not verify_signature(expected, signature, pub):
+        log.error("Reliz IMZOSI noto'g'ri — yangilanish rad etildi (soxta exe bo'lishi mumkin)")
+        return False
+
     data = client.download_update(info.get("url", ""))
     if not data:
         return False
 
-    # Butunlikni tekshirish
-    expected = (info.get("sha256") or "").lower()
+    # Butunlikni tekshirish: yuklangan fayl imzolangan sha256 ga mos bo'lishi shart
     actual = hashlib.sha256(data).hexdigest()
-    if expected and actual != expected:
+    if actual != expected:
         log.error("SHA256 mos kelmadi — yangilanish bekor qilindi")
         return False
 

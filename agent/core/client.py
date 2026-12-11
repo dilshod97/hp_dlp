@@ -46,7 +46,11 @@ class ServerClient:
 
     def download_update(self, url: str) -> bytes | None:
         try:
-            full = url if url.startswith("http") else f"{self.base}{url}"
+            # Faqat o'z serverimizdan, nisbiy yo'l orqali (begona manzilga yo'naltirishga qarshi)
+            if not url.startswith("/api/v1/agent/download/"):
+                log.warning("Yangilanish manzili rad etildi: %s", url[:120])
+                return None
+            full = f"{self.base}{url}"
             r = self.session.get(full, timeout=120)
             r.raise_for_status()
             return r.content

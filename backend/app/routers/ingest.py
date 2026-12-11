@@ -1,7 +1,7 @@
 """Agent → server yo'nalishi. Agent kaliti bilan himoyalangan."""
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 from sqlmodel import Session, select, func
@@ -13,8 +13,23 @@ from ..database import get_session
 from ..models import Agent, Event, Screenshot, CapturedFile, Policy, Detection, utcnow
 from ..schemas import HelloIn, HelloOut, EventsBatchIn
 from ..detection import scan_text
-from ..ocr import is_image, extract_text
+from ..extract import extract_document
 from .. import licensing
+
+
+async def _read_limited(upload: UploadFile, max_mb: int) -> bytes:
+    """Faylni chegaragacha o'qiydi; katta bo'lsa — 413 (xotirani to'ldirishga qarshi)."""
+    limit = max_mb * 1024 * 1024
+    chunks, size = [], 0
+    while True:
+        chunk = await upload.read(1024 * 1024)
+        if not chunk:
+            break
+        size += len(chunk)
+        if size > limit:
+            raise HTTPException(status_code=413, detail=f"Fayl juda katta (> {max_mb} MB)")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def seats_used(session: Session) -> int:
@@ -83,7 +98,14 @@ def ingest_events(payload: EventsBatchIn, session: Session = Depends(get_session
         raise HTTPException(status_code=404, detail="Avval /hello orqali ro'yxatdan o'ting")
 
     count, alerts = 0, 0
+    now = utcnow()
     for ev in payload.events:
+        # Agent soati kelajakni ko'rsatsa — server vaqti (soxta "kelajak" dalilga qarshi)
+        when = ev.occurred_at or now
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        if when > now + timedelta(minutes=5):
+            when = now
         details = dict(ev.details)
         severity = ev.severity
         matches = _scan(session, " ".join(filter(None, [ev.text, ev.title])))
@@ -93,7 +115,7 @@ def ingest_events(payload: EventsBatchIn, session: Session = Depends(get_session
         row = Event(
             agent_id=agent.id, type=ev.type, channel=ev.channel, severity=severity,
             app=ev.app, title=ev.title, text=ev.text, details=details,
-            occurred_at=ev.occurred_at or utcnow(),
+            occurred_at=when,
         )
         session.add(row)
         count += 1
@@ -128,8 +150,9 @@ async def ingest_screenshot(
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     safe = f"{agent.id}_{ts}_{uuid.uuid4().hex[:8]}.jpg"
     dest = os.path.join(settings.media_dir, safe)
+    data = await _read_limited(file, settings.max_upload_mb)
     with open(dest, "wb") as out:
-        out.write(await file.read())
+        out.write(data)
 
     session.add(Screenshot(agent_id=agent.id, path=safe, app=app or None, title=title or None))
     agent.last_seen = utcnow()
@@ -159,28 +182,18 @@ async def ingest_file(
     files_dir = os.path.join(settings.media_dir, "files")
     os.makedirs(files_dir, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    base = os.path.basename(filename) or "file"
+    base = (os.path.basename(filename.replace("\\", "/")) or "file")[-180:]
     safe_name = f"{agent.id}_{ts}_{uuid.uuid4().hex[:8]}_{base}"
     dest = os.path.join(files_dir, safe_name)
-    content = await file.read()
+    content = await _read_limited(file, settings.max_upload_mb)
     with open(dest, "wb") as out:
         out.write(content)
 
-    # Mazmunni maxfiy ma'lumotga tekshirish: matnli fayl — to'g'ridan-to'g'ri,
-    # rasm (clipboard rasmi / yuklab olinган rasm) — OCR orqali.
-    matches = []
-    via_ocr = False
-    is_text = (file.content_type or "").startswith("text/") or base.lower().endswith((".txt", ".csv", ".log", ".json", ".md"))
-    if is_text:
-        try:
-            matches = _scan(session, content.decode("utf-8", errors="ignore"))
-        except Exception:  # noqa: BLE001
-            matches = []
-    elif is_image(file.content_type, base):
-        ocr_text = await run_in_threadpool(extract_text, content)   # bloklamaslik uchun
-        if ocr_text:
-            matches = _scan(session, ocr_text)
-            via_ocr = True
+    # Hujjat ichidagi matn: txt/docx/xlsx/pptx/pdf, skan PDF va rasmlar — OCR orqali.
+    # Matn saqlanadi (Global qidiruv uchun) va DLP kalit so'z/karta/pasport tekshiruvidan o'tadi.
+    doc_text, method = await run_in_threadpool(extract_document, content, base, file.content_type)
+    matches = _scan(session, doc_text) if doc_text else []
+    via_ocr = method in ("ocr", "ocr-pdf")
     if matches:
         severity = "crit"
 
@@ -189,13 +202,16 @@ async def ingest_file(
         source_path=source_path or None, source_url=source_url or None,
         context_app=context_app or None, context_title=context_title or None,
         size=len(content), mime=file.content_type, channel=channel or None, severity=severity,
+        content_text=doc_text or None, extract_method=method or None,
     )
     session.add(cf)
     if matches:
         session.flush()
         snippet = "; ".join(m["sample"] for m in matches)[:200]
         if via_ocr:
-            snippet = f"[OCR] {snippet}"   # rasmдан o'qilganini bildiradi
+            snippet = f"[OCR] {snippet}"   # rasm/skan'dan o'qilganini bildiradi
+        elif method and method != "text":
+            snippet = f"[{method.upper()}] {snippet}"
         session.add(Detection(
             agent_id=agent.id, source="file", ref_id=cf.id,
             kinds=",".join(sorted({m["kind"] for m in matches})),
@@ -204,4 +220,5 @@ async def ingest_file(
     agent.last_seen = utcnow()
     session.add(agent)
     session.commit()
-    return {"saved": safe_name, "size": len(content), "detections": len(matches), "ocr": via_ocr}
+    return {"saved": safe_name, "size": len(content), "detections": len(matches), "ocr": via_ocr,
+            "extracted": method or None, "chars": len(doc_text or "")}
