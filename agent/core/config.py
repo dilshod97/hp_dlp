@@ -18,27 +18,56 @@ def _base_dir() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _state_dir() -> str:
-    """Yoziladigan holat papkasi (uid, config uchun).
+def _writable(d: str) -> bool:
+    """Papkaga yozib ko'rish. C:\\Program Files faqat o'qiladi -> False."""
+    try:
+        os.makedirs(d, exist_ok=True)
+        t = os.path.join(d, ".wtest")
+        with open(t, "w") as f:
+            f.write("ok")
+        os.remove(t)
+        return True
+    except OSError:
+        return False
 
-    Frozen (.exe) bo'lsa — exe yonidagi papka (per-user o'rnatishда yoziladi;
-    avtomatik yangilanish shu yerга yoza oladi). Aks holda PROGRAMDATA yoki base.
+
+def _state_dir() -> str:
+    """Yoziladigan holat papkasi: log, navbat (queue), .tg_seen, .running va (ba'zan) uid.
+
+    - perUser o'rnatish (exe %LOCALAPPDATA% da) -> exe yonidagi papka; hammasi bir joyda,
+      avtomatik yangilanish shu yerга yoza oladi.
+    - perMachine/GPO (exe C:\\Program Files da — yozib bo'lmaydi) -> %LOCALAPPDATA%\\HP-DLP.
+    - dev/mock -> PROGRAMDATA yoki manba papkasi.
     """
     if getattr(sys, "frozen", False):
-        return _base_dir()
+        base = _base_dir()
+        if _writable(base):
+            return base
+        la = os.environ.get("LOCALAPPDATA")
+        if la and _writable(os.path.join(la, "HP-DLP")):
+            return os.path.join(la, "HP-DLP")
     pd = os.environ.get("PROGRAMDATA")
-    if pd:
-        d = os.path.join(pd, "HP-DLP")
-        try:
-            os.makedirs(d, exist_ok=True)
-            return d
-        except OSError:
-            pass
+    if pd and _writable(os.path.join(pd, "HP-DLP")):
+        return os.path.join(pd, "HP-DLP")
     return _base_dir()
 
 
+def _data_dir() -> str:
+    """Mashina darajasidagi (hamma uchun bir xil) sozlama va mashina-ID papkasi — faqat O'QISH.
+
+    perMachine/GPO o'rnatishда MSI bu yerга config.json, .agent_uid, guard.json ni qo'yadi
+    (admin yozadi, oddiy foydalanuvchi o'zgartira olmaydi). perUser/dev da — state papkasidek.
+    """
+    if getattr(sys, "frozen", False):
+        pd = os.environ.get("PROGRAMDATA")
+        if pd:
+            d = os.path.join(pd, "HP-DLP")
+            if os.path.isdir(d):
+                return d
+    return _state_dir()
+
+
 AGENT_DIR = _base_dir()
-UID_FILE = os.path.join(_state_dir(), ".agent_uid")
 
 # Kod ichiga joylangan standart sozlama — tashqi config.json topilmasa shu ishlatiladi
 # (agent hech qachon "config topilmadi" xatosидан qulamaydi). Tashqi config bo'lsa — u ustun.
@@ -81,15 +110,28 @@ def _local_ip() -> str | None:
 
 
 def _load_or_create_uid() -> str:
-    """agent_uid bir marta yaratiladi va faylда saqlanadi (qayta ishga tushganda o'zgarmaydi)."""
-    if os.path.exists(UID_FILE):
-        with open(UID_FILE, "r", encoding="utf-8") as f:
-            value = f.read().strip()
-            if value:
-                return value
+    """Barqaror agent_uid (qayta ishga tushganda o'zgarmaydi).
+
+    Ustunlik: mashina-ID (ProgramData, MSI qo'ygan) -> state papkasidagi eski ID -> yangi.
+    perMachine'da bitta kompyuter = bitta ID (guard ham shuni ishlatadi); xodimni ajratish
+    server tomonida os_user bo'yicha bo'ladi.
+    """
+    for d in (_data_dir(), _state_dir()):
+        p = os.path.join(d, ".agent_uid")
+        try:
+            if os.path.exists(p):
+                with open(p, "r", encoding="utf-8") as f:
+                    value = f.read().strip()
+                if value:
+                    return value
+        except OSError:
+            pass
     value = str(uuid.uuid4())
-    with open(UID_FILE, "w", encoding="utf-8") as f:
-        f.write(value)
+    try:
+        with open(os.path.join(_state_dir(), ".agent_uid"), "w", encoding="utf-8") as f:
+            f.write(value)
+    except OSError:
+        pass
     return value
 
 
@@ -105,6 +147,7 @@ def load_config(path: str | None = None) -> Config:
         path,
         os.environ.get("HP_CONFIG"),
         os.path.join(AGENT_DIR, "config.json"),
+        os.path.join(_data_dir(), "config.json"),
         os.path.join(_state_dir(), "config.json"),
     ]
     # Oxirgi chora: exe ichiga joylangan standart config (yolg'iz exe ham ishlashi uchun)

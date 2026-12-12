@@ -34,12 +34,21 @@ Natija: `hp-dlp-agent-setup.exe`. Uni istalgan Windows'da ishga tushirib o'rnata
 - `C:\ProgramData\HP-DLP\config.json` ni qo'yadi (keyin shuni tahrirlaysiz)
 - Har logonда avtomatik ishga tushadi (HKLM Run)
 
-## 3b. O'rnatuvchi — MSI (WiX)
+## 3b. O'rnatuvchi — MSI (WiX) — **GPO/SCCM bilan ommaviy tarqatish uchun**
 ```bat
 cd agent\packaging
-build_msi.bat
+build_exe.bat
+build_msi.bat http://SERVER_IP:8001 AGENT_API_KEY
 ```
-Natija: `agent\packaging\hp-dlp-agent.msi`. O'rnatish: `msiexec /i hp-dlp-agent.msi`.
+Natija: `agent\packaging\hp-dlp-agent.msi` — **perMachine** (butun kompyuterга) paket:
+- Exe → `C:\Program Files\HP-DLP\`, sozlama → `C:\ProgramData\HP-DLP\config.json`
+- O'rnatgandan keyin vazifalarni ro'yxatdan o'tkazadi: `\HP DLP\Agent` (har foydalanuvchi sessiyasida,
+  o'chirilsa ~1 daqiqada qayta yoqiladi) va `\HP DLP\Guard` (SYSTEM — bloklash/izolyatsiya).
+- Agent `Program Files` dan ishlaydi, holatini `%LOCALAPPDATA%\HP-DLP` ga yozadi (xodim huquqi yetadi).
+
+Qo'lda sinash: `msiexec /i hp-dlp-agent.msi /qn /l*v %TEMP%\hpdlp.log`
+
+**GPO / SCCM bilan tashkilotga tarqatish:** to'liq qadamlar — [../../docs/deploy-gpo.md](../../docs/deploy-gpo.md).
 
 ## Qayerda nima (per-user o'rnatish)
 - Exe: `%LOCALAPPDATA%\HP-DLP\hp-dlp-agent.exe`
@@ -56,10 +65,14 @@ Agent bir marta o'rnatilgach, yangi versiyalarni serverdan o'zi oladi:
 1. `agent/core/version.py` da `VERSION` ni oshiring (masalan `0.5.0`).
 2. `build_exe.bat` bilan yangi `hp-dlp-agent.exe` yasang.
 3. Panelга kiring → **Agent yangilash** (superadmin) → versiya raqami + exe'ni yuklang.
-4. O'rnatilgan agentlar 1 soat ichida (va har ishga tushganda) tekshiradi, yangiroq bo'lsa
-   yuklab oladi, **SHA256** ni tekshiradi, o'zini almashtiradi va qayta ishga tushadi.
+4. O'rnatilgan agentlar har ishga tushganda va ~1 daqiqада tekshiradi, yangiroq bo'lsa
+   yuklab oladi, **SHA256 + vendor imzosini (Ed25519)** tekshiradi, o'zini almashtiradi va qayta ishga tushadi.
 
-Shunday qilib bir marta MSI o'rnatasiz, keyingi yangilanishlar avtomatik.
+Bu **perUser** (standalone) o'rnatishда ishlaydi (exe `%LOCALAPPDATA%` da — yoza oladi).
+
+**perMachine (GPO) o'rnatishда** exe `Program Files` da bo'lgani uchun agent o'zini almashtirmaydi —
+yangilanish markazdan **GPO/MSI** orqali boshqariladi (yangi versiyali MSI'ni redeploy qilasiz).
+Qarang: [../../docs/deploy-gpo.md](../../docs/deploy-gpo.md).
 
 ## Eslatmalar
 - Birinchi testda `--console` yoqilgan (loglarni ko'rasiz). Ishlab chiqarishда `build_exe.bat` dagi `--console` ni `--noconsole` ga almashtiring.

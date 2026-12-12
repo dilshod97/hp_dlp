@@ -26,6 +26,8 @@ RELEASE_PUBKEY_B64 = ""
 IS_FROZEN = getattr(sys, "frozen", False)
 IS_WINDOWS = sys.platform.startswith("win")
 
+_PROTECTED_WARNED = False
+
 
 def _ver_tuple(v: str) -> tuple:
     try:
@@ -81,6 +83,20 @@ def check_and_update(client, current_version: str) -> bool:
         return False
 
     log.info("Yangi versiya mavjud: %s (joriy %s)", latest, current_version)
+
+    # perMachine/GPO: exe C:\Program Files da bo'lsa, oddiy foydalanuvchi uni almashtira olmaydi.
+    # Bunda o'zini yangilamaydi — yangilanish GPO/MSI (yangiroq paket) orqali markazdan boshqariladi.
+    if IS_FROZEN and IS_WINDOWS:
+        from core.config import _writable
+        exedir = os.path.dirname(sys.executable)
+        if not _writable(exedir):
+            global _PROTECTED_WARNED
+            if not _PROTECTED_WARNED:
+                log.info("Exe himoyalangan papkada (%s) — o'zini almashtirmaydi; "
+                         "yangilanish GPO/MSI orqali tarqatiladi.", exedir)
+                _PROTECTED_WARNED = True
+            return False
+
     pub = _pubkey()
     expected = (info.get("sha256") or "").lower()
     signature = info.get("signature") or ""
