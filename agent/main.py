@@ -39,14 +39,25 @@ log = logging.getLogger("agent")
 
 
 def main() -> None:
+    from core.guard import RunMarker, single_instance
+    if not single_instance():
+        log.info("Agent allaqachon ishlayapti — ikkinchi nusxa yopiladi")
+        return
     cfg = load_config()
     log.info("Agent ishga tushdi. v%s uid=%s host=%s os=%s",
              VERSION, cfg.agent_uid[:8], cfg.hostname, platform.system())
 
     updater.cleanup_old()  # oldingi yangilanish qoldig'ini tozalash
 
-    client = ServerClient(cfg.server_url, cfg.api_key, cfg.agent_uid)
+    from core.config import _state_dir
+    client = ServerClient(cfg.server_url, cfg.api_key, cfg.agent_uid, state_dir=_state_dir())
     os_name = f"{platform.system()} {platform.release()}"
+    if platform.system() == "Windows":
+        try:   # Python Windows 11'ni ham "10" deb qaytaradi — build raqami bo'yicha aniqlaymiz
+            build = int(platform.version().split(".")[-1])
+            os_name = f"Windows {'11' if build >= 22000 else platform.release()} (build {build})"
+        except (ValueError, IndexError):
+            pass
 
     def do_hello() -> bool:
         return client.hello(cfg.hostname, cfg.full_name, os_name,
@@ -54,11 +65,26 @@ def main() -> None:
 
     registered = do_hello()
 
+    # Oldingi nusxa toza yopilmagan bo'lsa (o'chirilgan / kompyuter o'chgan) — serverga iz
+    from core.config import _state_dir
+    marker = RunMarker(_state_dir())
+    stop_event = marker.previous_unclean_stop()
+    marker.touch(force=True)
+    if stop_event:
+        log.warning("Oldingi ishga tushish toza yopilmagan: %s", stop_event["title"])
+        client.send_events([stop_event])
+
     # Ishga tushganda yangilanishni tekshirish
     if registered and updater.check_and_update(client, VERSION):
+        marker.clear()
         return  # qayta ishga tushmoqda
 
     collectors, screenshot, file_providers = build_collectors(cfg.enabled_collectors)
+
+    # Jonli kuzatuv (skrinshot yoqilgan bo'lsa) + masofadan bloklash (har doim)
+    from core.live import LiveStreamer
+    LiveStreamer(cfg.server_url, cfg.api_key, cfg.agent_uid, state_dir=_state_dir(),
+                 allow_stream="screenshot" in cfg.enabled_collectors).start()
 
     # Fayl tanlash/yuklash oynasini aniqlovchi + idle (faqat Windows)
     dialog_detector = None
@@ -89,9 +115,8 @@ def main() -> None:
                     events.extend(c.poll())
                 except Exception as e:  # noqa: BLE001
                     log.warning("%s kolektori xato berdi: %s", c.name, e)
-            # Ro'yxatdan o'tgan bo'lsagina yuboramiz (aks holda navbatda saqlanadi)
-            if registered:
-                client.send_events(events)
+            # Har doim DISKDAGI navbatga yoziladi; server bo'lsa darhol yuboriladi (bo'lmasa keyin)
+            client.send_events(events)
 
             # 2) Skrinshot (o'z davrida) — foydalanuvchi FAOL bo'lganда (idle emas)
             now = time.time()
@@ -103,7 +128,7 @@ def main() -> None:
                 last_screenshot = now
 
             # 2c) Fayl yuborish lahzasi: "fayl tanlash/yuklash" oynasi ochilsa skrinshot
-            if registered and screenshot and dialog_detector:
+            if screenshot and dialog_detector:
                 dtitle = dialog_detector()
                 if dtitle and now - last_dialog_shot >= 8:
                     shot = screenshot.capture()
@@ -112,7 +137,7 @@ def main() -> None:
                     last_dialog_shot = now
 
             # 2b) Ushlangan fayllar (har ~8s): papka/USB + clipboard provayderlari
-            if registered and file_providers and now - last_file >= 8:
+            if file_providers and now - last_file >= 8:
                 for fp in file_providers:
                     for _ in range(10):  # har provayderдан 10 tagacha fayl
                         f = fp.capture()
@@ -135,14 +160,29 @@ def main() -> None:
             if registered and now - last_update_check >= 3600:
                 last_update_check = now
                 if updater.check_and_update(client, VERSION):
+                    marker.clear()
                     return  # qayta ishga tushmoqda
 
+            marker.touch()
             time.sleep(cfg.poll_interval_sec)
     except KeyboardInterrupt:
+        marker.clear()
         log.info("Agent to'xtatildi.")
 
 
 if __name__ == "__main__":
+    import sys
+    if "--isolate-off" in sys.argv:      # favqulodda: tarmoqdan ajratishni qo'lda bekor qilish (administrator)
+        from core.isolate import isolate_off
+        print(isolate_off())
+        sys.exit(0)
+    if "--guard" in sys.argv:            # SYSTEM yordamchi: tarmoqdan ajratish (protect.ps1 o'rnatadi)
+        from core.isolate import run_guard
+        try:
+            run_guard()
+        except Exception:  # noqa: BLE001
+            log.exception("Guard xatosi")
+        sys.exit(0)
     try:
         main()
     except Exception:  # noqa: BLE001

@@ -51,11 +51,16 @@ export const TYPE_LABEL = {
   print: "Printer",
   printer: "Printer",
   software: "Dastur",
+  agent: "Agent holati",
+  process: "Dastur ishga tushirish",
+  session: "Seans (qulf, faolsizlik)",
+  file: "Fayl",
   screenshot: "Skrinshot",
   clipboard: "Bufer",
   file_monitor: "Fayl harakati",
   web: "Veb-sayt",
   telegram: "Telegram",
+  telegram_out: "Telegram (yuborilgan)",
   email: "E-mail",
 };
 

@@ -50,7 +50,7 @@ _DEFAULTS = {
     "screenshot_interval_sec": 60,
     "enabled_collectors": [
         "active_window", "keyboard", "usb", "printer", "software",
-        "clipboard", "file_monitor", "web", "telegram", "files", "screenshot",
+        "clipboard", "file_monitor", "web", "telegram", "files", "screenshot", "process", "session",
     ],
 }
 
@@ -115,7 +115,7 @@ def load_config(path: str | None = None) -> Config:
     data: dict = dict(_DEFAULTS)
     if path:
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8-sig") as f:   # Notepad/PowerShell BOM qo'yishi mumkin
                 data.update(json.load(f))
         except Exception:  # noqa: BLE001 — buzuq config bo'lsa, standart bilan davom etamiz
             pass

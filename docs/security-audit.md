@@ -24,8 +24,8 @@ Holat: ✅ tuzatildi · 🟡 qisman · ❌ ochiq (ko'pincha infratuzilma talab q
 | M3 | O'rta | Saqlash muddati orqali hamma dalilni o'chirish | ✅ | 7–3650 kun oralig'i (API va tozalash) |
 | M4 | O'rta | Audit to'liq emas | 🟡 | IP, xato login, fayl ko'rish/yuklab olish, hodisa ko'rish, qidiruv, chat ko'rish yoziladi; panelda IP ustuni. **Qoldi:** zanjirli xesh/WORM, SIEM (syslog) |
 | M5 | O'rta | Saqlangan ma'lumot shifrlanmagan | ❌ | Infratuzilma: disk/volume shifrlash (LUKS/BitLocker), keyin KMS bilan konvert shifrlash |
-| M6 | O'rta | Xodim agentni o'chira oladi | ❌ | Keyingi bosqich: SYSTEM xizmati, ACL bilan himoyalangan config, uzilish ogohlantirishi (Windows sinovida tekshiriladi) |
-| M7 | O'rta | Klaviatura parollarni ham yozadi | ✅ kod | Parol maydonlarida (UIA `IsPassword`) yozilmaydi. **Windows'da tekshirilishi kerak** (sinov rejasi 2.3) |
+| M6 | O'rta | Xodim agentni o'chira oladi | 🟡 | **1-bosqich (2026-12-12, Windows'da sinalgan):** admin o'rnatadigan rejalashtirilgan vazifa (`agent/packaging/protect.ps1`) agentni ~1 daqiqada qayta yoqadi; bitta nusxa (mutex); o'ldirilsa serverga "Agent kutilmaganda to'xtatilgan edi" (warn) — reboot'dan ajratiladi. **Qoldi:** SYSTEM xizmati, Program Files + ACL, o'chirish paroli |
+| M7 | O'rta | Klaviatura parollarni ham yozadi | ✅ | Parol maydonlari (UIA `IsPassword`) va kirish-kod maydonlari (SMS/OTP, 2FA, PIN, Telegram'ga kirish telefoni) yozilmaydi. **Windows'da avtomatik sinov bilan tasdiqlangan** (`tests/vm/`, S4) |
 | M8 | O'rta | CI logida agent kaliti chiqadi | ✅ | `Get-Content config.json` olib tashlandi. **Qoldi:** kalitni MSI ichida emas, o'rnatishda berish |
 | L1 | Past | `/docs`, `/openapi.json` ochiq | ✅ | production'da o'chiq |
 | L2 | Past | Xavfsizlik headerlari yo'q, konteyner root | ✅ | CSP, X-Frame-Options, nosniff, Referrer-Policy, `server_tokens off`; backend konteyneri root bo'lmagan foydalanuvchida |
@@ -53,6 +53,10 @@ CI'da har push'da `pip-audit` va `npm audit` ishlaydi.
 - [ ] Yangilanish va uning butunligini tekshirish tartibi, orqaga qaytarish rejasi
 - [ ] Zaxira nusxa, tiklash, hodisalarga javob berish tartibi
 - [ ] Pentesterlar uchun sinov muhiti va test hisoblari
+
+## Windows'da to'liq sinov (2026-12-12)
+Parallels Windows 11 VM'da haqiqiy foydalanuvchi harakatlari avtomatlashtirilib, natija **bazadan** tekshiriladi:
+`tests/vm/run_scenarios.sh` + `tests/vm/verify_db.py`. Hisobot: `docs/windows-test-report.md`.
 
 ## Keyingi ustuvor ishlar
 1. **TLS (C3)** + agentda CA pinning — eng muhim qolgan kritik band.

@@ -50,6 +50,25 @@ export const api = {
   search: (q, limit = 50, offset = 0, extra = {}) => req(`/api/v1/search?${qs({ q, limit, offset, ...extra })}`),
   messengerChats: (extra = {}) => req(`/api/v1/messenger/chats?${qs(extra)}`),
   messengerMessages: (agentId, chat, limit = 300, extra = {}) => req(`/api/v1/messenger/messages?${qs({ agent_id: agentId, chat, limit, ...extra })}`),
+  // Xodimlar va qurilmani boshqa xodimga o'tkazish (eski yozuvlar eski xodimda qoladi)
+  timeline: (extra = {}) => req(`/api/v1/timeline?${qs(extra)}`),
+  employees: () => req("/api/v1/employees"),
+  createEmployee: (body) => req("/api/v1/employees", { method: "POST", body }),
+  updateEmployee: (id, body) => req(`/api/v1/employees/${id}`, { method: "PATCH", body }),
+  employeeHistory: (id) => req(`/api/v1/employees/${id}/history`),
+  agentAssignments: (id) => req(`/api/v1/agents/${id}/assignments`),
+  lockAgent: (id, body) => req(`/api/v1/agents/${id}/lock`, { method: "POST", body }),
+  unlockAgent: (id) => req(`/api/v1/agents/${id}/unlock`, { method: "POST" }),
+  transferAgent: (id, body) => req(`/api/v1/agents/${id}/transfer`, { method: "POST", body }),
+  // Jonli kuzatuv: start (har 10 s yangilanadi), kadr (204 = yangi kadr yo'q), stop
+  liveStart: (agentId) => req(`/api/v1/live/${agentId}/start`, { method: "POST" }),
+  liveStop: (agentId) => req(`/api/v1/live/${agentId}/stop`, { method: "POST" }),
+  liveFrame: async (agentId, after) => {
+    const res = await fetch(`${BASE}/api/v1/live/${agentId}/frame?after=${after}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (res.status === 204) return null;
+    if (!res.ok) throw await httpError(res);
+    return { blob: await res.blob(), seq: Number(res.headers.get("X-Frame-Seq") || 0), stale: res.headers.get("X-Frame-Stale") === "1" };
+  },
   // Token bilan yuklab olish (audit jurnaliga yoziladi): blob -> brauzer "Saqlash"
   downloadFile: async (id, filename) => {
     const res = await fetch(`${BASE}/api/v1/files/${id}/download`, { headers: { Authorization: `Bearer ${getToken()}` } });

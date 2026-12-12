@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { api, getToken, setToken, getUser, setUser } from "./api.js";
 import { t, getLang, setLang, LANGS } from "./i18n.js";
 import {
-  Overview, Agents, Events, Detections, AppUsage, Screenshots, Messages, WebSites,
+  Overview, Agents, Employees, Events, Detections, AppUsage, Screenshots, Messages, WebSites,
   FileActivity, Files, PolicyView, Capabilities, Users, Audit, AgentUpdates, WorkTime,
   GlobalSearch, TelegramView, DrillHost, periodQuery,
 } from "./views.jsx";
@@ -13,7 +13,7 @@ const PERIODS = [
   { k: "all", l: "Hammasi" }, { k: "custom", l: "Oraliq" },
 ];
 // Davr filtri qo'llanmaydigan bo'limlar
-const NO_PERIOD = new Set(["worktime", "policy", "users", "updates", "capabilities", "agents"]);
+const NO_PERIOD = new Set(["worktime", "policy", "users", "updates", "capabilities", "agents", "employees"]);
 function ymdLocal(d) { const z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; }
 function makePeriod(k, c) {
   const now = new Date();
@@ -46,6 +46,7 @@ const NAV = [
   { key: "worktime", g: "ana", label: "Ish vaqti", roles: ["superadmin", "admin", "operator"] },
   { key: "appusage", g: "ana", label: "Dasturlar", roles: ["superadmin", "admin", "operator"] },
   { key: "policy", g: "prot", label: "Siyosat", roles: ["superadmin", "admin"] },
+  { key: "employees", g: "sys", label: "Xodimlar" },
   { key: "agents", g: "sys", label: "Agentlar" },
   { key: "audit", g: "sys", label: "Audit jurnali", roles: ["superadmin", "admin", "auditor"] },
   { key: "users", g: "sys", label: "Foydalanuvchilar", roles: ["superadmin"] },
@@ -163,6 +164,7 @@ export default function App() {
   const views = {
     overview: <Overview overview={overview} eventTypes={eventTypes} amap={amap} canContent={["superadmin", "admin", "operator"].includes(role)} />,
     agents: <Agents role={role} />,
+    employees: <Employees role={role} />,
     events: <Events amap={amap} />,
     dlp: <Detections amap={amap} />,
     appusage: <AppUsage agents={agents} />,

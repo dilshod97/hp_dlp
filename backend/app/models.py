@@ -21,7 +21,49 @@ class Agent(SQLModel, table=True):
     active: bool = True                               # xodim ishdan bo'shasa -> False
     ip_address: Optional[str] = None
     os_name: Optional[str] = None
+    last_os_user: Optional[str] = None                # oxirgi kirgan Windows akkaunti
+    # Masofadan bloklash (admin paneldan): ekran va/yoki tarmoqdan ajratish
+    lock_screen: bool = False
+    lock_isolate: bool = False
+    lock_reason: Optional[str] = None
+    lock_by: Optional[str] = None
+    lock_at: Optional[datetime] = None
+    lock_seq: int = 0                                 # har bloklashda +1 (agent oflayn kod bilan ochganini ajratish)
+    lock_code_hash: Optional[str] = None              # bir martalik ochish kodi xeshi (kodning o'zi saqlanmaydi)
+    lock_applied_at: Optional[datetime] = None        # agent bloklashni qo'llaganini tasdiqlagan vaqt
+    # Agent diskdagi navbatining davri va oxirgi qabul qilingan raqami (takror/yo'qolgan yozuvni aniqlash)
+    q_epoch: Optional[str] = None
+    q_last: int = 0
     last_seen: datetime = Field(default_factory=utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Employee(SQLModel, table=True):
+    """Xodim (shaxs). Qurilma (Agent) bilan bog'lanishi — Assignment orqali, sanalar bilan.
+
+    Har bir yozuv (hodisa, fayl, skrinshot, aniqlash) kelgan PAYTDAGI xodimga muhrlanadi (employee_id):
+    kompyuter boshqa xodimga o'tkazilsa, eski ishlar eski xodimda qoladi.
+    """
+    id: Optional[int] = Field(default=None, primary_key=True)
+    full_name: str = Field(index=True)
+    position: Optional[str] = None
+    department: Optional[str] = Field(default=None, index=True)
+    note: Optional[str] = None
+    active: bool = True                      # ishdan ketgan -> False (tarixi saqlanadi)
+    auto: bool = False                       # avtomatik yaratilgan (yangi Windows akkaunti) — admin tasdiqlashi kerak
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Assignment(SQLModel, table=True):
+    """Qurilma -> xodim biriktirilishi (davr bilan). os_user bo'lsa — faqat shu Windows akkaunti uchun."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    employee_id: int = Field(index=True, foreign_key="employee.id")
+    agent_id: int = Field(index=True, foreign_key="agent.id")
+    os_user: Optional[str] = Field(default=None, index=True)   # "DOMEN\login" (kichik harf); None = qurilmadagi har qanday akkaunt
+    valid_from: datetime = Field(default_factory=utcnow, index=True)
+    valid_to: Optional[datetime] = Field(default=None, index=True)   # None = hozir ham amalda
+    created_by: Optional[str] = None
+    reason: Optional[str] = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -29,6 +71,8 @@ class Event(SQLModel, table=True):
     """Agentdan kelgan bitta hodisa (faol oyna, USB, hok.)."""
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(index=True, foreign_key="agent.id")
+    employee_id: Optional[int] = Field(default=None, index=True)   # yozuv paytidagi xodim (o'zgarmaydi)
+    os_user: Optional[str] = None                                  # Windows akkaunti
     type: str = Field(index=True)                 # active_window, usb, print, ...
     channel: Optional[str] = None                 # telegram, email, usb, clipboard...
     severity: str = Field(default="info")         # info, warn, crit
@@ -54,6 +98,8 @@ class CapturedFile(SQLModel, table=True):
     """Agent orqali ushlangan fayl (USB, e-mail, telegram, hok.)."""
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(index=True, foreign_key="agent.id")
+    employee_id: Optional[int] = Field(default=None, index=True)
+    os_user: Optional[str] = None
     filename: str
     path: str                              # media ichidagi nisbiy yo'l (serverda)
     source_path: Optional[str] = None      # fayl kompyuterda qayerda edi (masalan C:\Users\...\Downloads)
@@ -107,6 +153,7 @@ class Detection(SQLModel, table=True):
     """Maxfiy ma'lumot aniqlangan holat."""
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(index=True, foreign_key="agent.id")
+    employee_id: Optional[int] = Field(default=None, index=True)
     source: str                       # "event" yoki "file"
     ref_id: Optional[int] = None      # tegishli Event yoki CapturedFile id
     kinds: str                        # topilgan turlar: "card,keyword"
@@ -119,6 +166,7 @@ class Screenshot(SQLModel, table=True):
     """Saqlangan ekran surati."""
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(index=True, foreign_key="agent.id")
+    employee_id: Optional[int] = Field(default=None, index=True)
     path: str
     app: Optional[str] = None
     title: Optional[str] = None

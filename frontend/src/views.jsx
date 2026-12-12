@@ -57,15 +57,21 @@ const agentOptions = (agents) => [
 
 // ---------- Umumiy kontekst: davr filtri + svoddan ochish (drill-down) ----------
 export const AppCtx = createContext(null);
-const NOOP_CTX = { period: null, pq: {}, pk: "", amap: {}, drill: () => {}, openEvent: () => {}, openFile: () => {}, openDetection: () => {}, openEmployee: () => {}, go: () => {} };
+const NOOP_CTX = { period: null, pq: {}, pk: "", amap: {}, emap: {}, employees: [], employeeOfAgent: () => null, reloadEmployees: () => {},
+  drill: () => {}, openEvent: () => {}, openFile: () => {}, openDetection: () => {}, openEmployee: () => {}, go: () => {} };
 function useApp() { return useContext(AppCtx) || NOOP_CTX; }
 
-// Xodim nomi: bosilsa — xodim profili (Telegram, hodisalar, fayllar...) ochiladi
-function Emp({ id, name }) {
-  const { amap, openEmployee } = useApp();
+// Xodim nomi: bosilsa — xodim profili (Telegram, hodisalar, fayllar...) ochiladi.
+// Yozuvda employee_id bo'lsa — o'sha PAYTDAGI xodim (kompyuter keyin boshqaga o'tgan bo'lsa ham to'g'ri).
+// Faqat qurilma (id) berilsa — hozir unga biriktirilgan xodim.
+function Emp({ id, eid, row, name }) {
+  const { amap, emap, openEmployee, employeeOfAgent } = useApp();
+  const aid = id ?? row?.agent_id;
+  const e = eid ?? row?.employee_id ?? (aid != null ? employeeOfAgent(Number(aid)) : null);
+  const label = name || (e && emap[e]) || nm(amap, aid);
   return (
     <button className="linkcell" title={t("Xodim profili")}
-      onClick={(e) => { e.stopPropagation(); openEmployee(Number(id)); }}>{name || nm(amap, id)}</button>
+      onClick={(ev) => { ev.stopPropagation(); if (e) openEmployee(Number(e)); }}>{label}</button>
   );
 }
 function localDayISO(ymd, plusDays = 0) {
@@ -150,7 +156,15 @@ export function Overview({ overview, eventTypes, amap, canContent = true }) {
 export function Agents({ role }) {
   const canEdit = role === "superadmin" || role === "admin";
   const { items, total, page, setPage, size, reload } = usePaged(api.agents, { size: 25 });
+  const { employees, reloadEmployees } = useApp();
   const [editing, setEditing] = useState(null);
+  const [moving, setMoving] = useState(null);
+  const [locking, setLocking] = useState(null);
+  async function unlock(a) {
+    if (!window.confirm(t("{h} kompyuterini blokdan chiqarasizmi?", { h: a.hostname }))) return;
+    try { await api.unlockAgent(a.id); reload(); } catch { /* */ }
+  }
+  const holders = (a) => employees.filter((e) => e.devices.some((d) => d.agent_id === a.id));
   const [q, setQ] = useState("");
   const name = (a) => a.display_name || a.full_name || a.hostname;
   const list = items.filter((a) => `${name(a)} ${a.hostname} ${a.ip_address || ""} ${a.note || ""}`.toLowerCase().includes(q.toLowerCase()));
@@ -160,18 +174,32 @@ export function Agents({ role }) {
       <Panel title={t("Agentlar")} sub={t("{n} ta", { n: total })} right={<SearchBox value={q} onChange={setQ} placeholder={t("Ism, kompyuter, IP...")} />}>
         <div className="tbl-wrap">
           <table>
-            <thead><tr><th>{t("Xodim")}</th><th>{t("Kompyuter")}</th><th>{t("IP")}</th><th>{t("OT")}</th><th>{t("Versiya")}</th><th>{t("Faollik")}</th><th>{t("Holat")}</th>{canEdit && <th></th>}</tr></thead>
+            <thead><tr><th>{t("Hozirgi xodim")}</th><th>{t("Kompyuter")}</th><th>{t("IP")}</th><th>{t("OT")}</th><th>{t("Versiya")}</th><th>{t("Faollik")}</th><th>{t("Holat")}</th>{canEdit && <th></th>}</tr></thead>
             <tbody>
               {list.map((a) => (
                 <tr key={a.id} className={a.active ? "" : "row-off"}>
-                  <td><Emp id={a.id} name={name(a)} />{a.note && <div className="sub">{a.note}</div>}</td>
+                  <td>
+                    {holders(a).length ? holders(a).map((e) => <div key={e.id}><Emp eid={e.id} />{e.auto && <span className="chip warn" title={t("Yangi Windows akkaunti — ismini tasdiqlang")}>{t("Avtomatik")}</span>}</div>)
+                      : <span className="sub">{t("Biriktirilmagan")}</span>}
+                    {a.last_os_user && <div className="sub mono">{a.last_os_user}</div>}
+                    {a.note && <div className="sub">{a.note}</div>}
+                  </td>
                   <td className="mono">{a.hostname}</td>
                   <td className="mono">{a.ip_address || "—"}</td>
                   <td>{a.os_name || "—"}</td>
                   <td className="mono">{a.agent_version || "—"}</td>
                   <td>{timeAgo(a.last_seen)}</td>
-                  <td>{a.active ? <Chip sev="info">{t("Faol")}</Chip> : <span className="chip off">{t("Ishdan bo'shagan")}</span>}</td>
-                  {canEdit && <td><button className="mini" onClick={() => setEditing(a)}>{t("Tahrirlash")}</button></td>}
+                  <td>{(a.lock_screen || a.lock_isolate)
+                    ? <span className="chip crit" title={`${a.lock_reason || ""} · ${a.lock_by || ""}`}>
+                        🔒 {[a.lock_screen && t("ekran"), a.lock_isolate && t("tarmoq")].filter(Boolean).join(" + ")}
+                        {" · "}{a.lock_applied_at ? t("qo'llandi") : t("kutilmoqda")}</span>
+                    : a.active ? <Chip sev="info">{t("Faol")}</Chip> : <span className="chip off">{t("Ishdan bo'shagan")}</span>}</td>
+                  {canEdit && <td className="nowrap">
+                    {(a.lock_screen || a.lock_isolate)
+                      ? <button className="mini" onClick={() => unlock(a)}>🔓 {t("Ochish")}</button>
+                      : <button className="mini danger" onClick={() => setLocking(a)}>🔒 {t("Bloklash")}</button>}{" "}
+                    <button className="mini" onClick={() => setMoving(a)} title={t("Kompyuter boshqa xodimga o'tdi")}>{t("O'tkazish")}</button>{" "}
+                    <button className="mini" onClick={() => setEditing(a)}>{t("Tahrirlash")}</button></td>}
                 </tr>
               ))}
               {list.length === 0 && <tr><td colSpan="7"><Empty>{t("Topilmadi")}</Empty></td></tr>}
@@ -181,7 +209,181 @@ export function Agents({ role }) {
         <Pager page={page} size={size} total={total} onPage={setPage} />
       </Panel>
       {editing && <AgentEdit agent={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {locking && <LockDialog agent={locking} holders={holders(locking)} onClose={() => { setLocking(null); reload(); }} />}
+      {moving && <TransferDialog agent={moving} current={holders(moving)} employees={employees}
+        onClose={() => setMoving(null)} onDone={() => { setMoving(null); reload(); reloadEmployees(); }} />}
     </>
+  );
+}
+
+// Masofadan bloklash: ekran va/yoki tarmoqdan ajratish. Ochish kodi faqat shu yerda bir marta ko'rsatiladi.
+function LockDialog({ agent, holders, onClose }) {
+  const [screen, setScreen] = useState(true);
+  const [isolate, setIsolate] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(null);
+  async function save() {
+    setBusy(true); setErr("");
+    try { setDone(await api.lockAgent(agent.id, { screen, isolate, reason: reason.trim() })); }
+    catch (e) { setErr(e.detail || t("Saqlab bo'lmadi")); } finally { setBusy(false); }
+  }
+  return (
+    <div className="modal-bg" onClick={done ? onClose : undefined}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3>🔒 {t("Kompyuterni bloklash")}</h3>
+        <p className="sub">🖥 <b className="mono">{agent.hostname}</b> · {holders.map((h) => h.full_name).join(", ") || t("Biriktirilmagan")}</p>
+        {done ? (<>
+          <p>{t("Buyruq yuborildi. Agent ~3 soniyada bloklaydi (tarmoqdan ajratish — 1 daqiqagacha).")}</p>
+          <div className="unlock-code">
+            <div className="sub">{t("Bir martalik ochish kodi (server bilan aloqa bo'lmasa, kompyuterda kiritiladi). Faqat hozir ko'rsatiladi — yozib oling:")}</div>
+            <div className="mono code">{done.unlock_code}</div>
+          </div>
+          <div className="modal-actions"><button className="primary" onClick={onClose}>{t("Yopish")}</button></div>
+        </>) : (<>
+          <label className="check"><input type="checkbox" checked={screen} onChange={(e) => setScreen(e.target.checked)} /> {t("Ekranni bloklash — xodim kompyuterdan foydalana olmaydi")}</label>
+          <label className="check"><input type="checkbox" checked={isolate} onChange={(e) => setIsolate(e.target.checked)} /> {t("Tarmoqdan ajratish — internet, Telegram, pochta uziladi (faqat DLP serveri qoladi)")}</label>
+          <label>{t("Sabab")}<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("Masalan: maxfiy hujjat USB'ga ko'chirildi")} autoFocus /></label>
+          <p className="note">{t("Bloklash qayta yuklashdan keyin ham saqlanadi. Har harakat audit jurnaliga yoziladi.")}</p>
+          {err && <div className="err">{err}</div>}
+          <div className="modal-actions">
+            <button className="ghost" onClick={onClose}>{t("Bekor qilish")}</button>
+            <button className="danger" disabled={busy || reason.trim().length < 3 || !(screen || isolate)} onClick={save}>{t("Bloklash")}</button>
+          </div>
+        </>)}
+      </div>
+    </div>
+  );
+}
+
+// Kompyuterni boshqa xodimga o'tkazish: shu paytdan keyingi yozuvlar yangi xodimga, oldingilari eskisida qoladi
+function TransferDialog({ agent, current, employees, onClose, onDone }) {
+  const [mode, setMode] = useState("new");
+  const [name, setName] = useState("");
+  const [position, setPosition] = useState("");
+  const [department, setDepartment] = useState("");
+  const [target, setTarget] = useState("");
+  const [onlyUser, setOnlyUser] = useState(false);
+  const [deact, setDeact] = useState(true);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const others = employees.filter((e) => !current.some((c) => c.id === e.id));
+  async function save() {
+    setBusy(true); setErr("");
+    const body = { reason: reason || null, deactivate_previous: deact,
+      os_user: onlyUser ? agent.last_os_user : null,
+      ...(mode === "new" ? { new_employee: { full_name: name.trim(), position: position || null, department: department || null } }
+                         : { employee_id: Number(target) }) };
+    try { await api.transferAgent(agent.id, body); onDone(); }
+    catch (e) { setErr(e.detail || t("Saqlab bo'lmadi")); } finally { setBusy(false); }
+  }
+  const ok = mode === "new" ? name.trim().length > 0 : !!target;
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3>{t("Kompyuterni boshqa xodimga o'tkazish")}</h3>
+        <p className="sub">🖥 <b className="mono">{agent.hostname}</b> · {t("hozir")}: {current.map((c) => c.full_name).join(", ") || t("Biriktirilmagan")}</p>
+        <p className="note">{t("Shu paytdan keyingi barcha yozuvlar yangi xodimga yoziladi. Oldingi ishlar (hodisalar, fayllar, Telegram, skrinshotlar) eski xodimda qoladi va o'zgarmaydi.")}</p>
+        <div className="seg" style={{ marginBottom: 10 }}>
+          <button className={mode === "new" ? "on" : ""} onClick={() => setMode("new")}>{t("Yangi xodim")}</button>
+          <button className={mode === "existing" ? "on" : ""} onClick={() => setMode("existing")}>{t("Mavjud xodim")}</button>
+        </div>
+        {mode === "new" ? (<>
+          <label>{t("F.I.Sh.")}<input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
+          <label>{t("Lavozim")}<input value={position} onChange={(e) => setPosition(e.target.value)} /></label>
+          <label>{t("Bo'lim")}<input value={department} onChange={(e) => setDepartment(e.target.value)} /></label>
+        </>) : (
+          <label>{t("Xodim")}<select value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">—</option>
+            {others.map((e) => <option key={e.id} value={e.id}>{e.full_name}{e.department ? ` (${e.department})` : ""}</option>)}
+          </select></label>
+        )}
+        <label>{t("Sabab")}<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("Masalan: oldingi xodim ishdan bo'shadi")} /></label>
+        <label className="check"><input type="checkbox" checked={deact} onChange={(e) => setDeact(e.target.checked)} /> {t("Oldingi xodimni \"ishdan ketgan\" deb belgilash")}</label>
+        {agent.last_os_user && <label className="check"><input type="checkbox" checked={onlyUser} onChange={(e) => setOnlyUser(e.target.checked)} /> {t("Faqat shu Windows akkaunti uchun")}: <span className="mono">{agent.last_os_user}</span></label>}
+        {err && <div className="err">{err}</div>}
+        <div className="modal-actions">
+          <button className="ghost" onClick={onClose}>{t("Bekor qilish")}</button>
+          <button className="primary" disabled={!ok || busy} onClick={save}>{t("O'tkazish")}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Xodimlar ro'yxati: ism/lavozim/bo'lim, hozirgi kompyuterlari, holati (ishlaydi / ketgan / avtomatik)
+export function Employees({ role }) {
+  const canEdit = role === "superadmin" || role === "admin";
+  const { employees, reloadEmployees, openEmployee } = useApp();
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState("active");
+  const [editing, setEditing] = useState(null);
+  const list = employees.filter((e) => (show === "all" || (show === "active" ? e.active : !e.active))
+    && `${e.full_name} ${e.position || ""} ${e.department || ""} ${e.devices.map((d) => `${d.hostname} ${d.os_user || ""}`).join(" ")}`
+      .toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <Panel title={t("Xodimlar")} sub={t("{n} ta", { n: list.length })}
+        right={<div className="row-gap">
+          <div className="seg">{[["active", "Ishlaydi"], ["left", "Ishdan ketgan"], ["all", "Hammasi"]].map(([k, l]) =>
+            <button key={k} className={show === k ? "on" : ""} onClick={() => setShow(k)}>{t(l)}</button>)}</div>
+          <SearchBox value={q} onChange={setQ} placeholder={t("Ism, bo'lim, kompyuter...")} />
+          {canEdit && <button className="primary" onClick={() => setEditing({})}>+ {t("Xodim")}</button>}
+        </div>}>
+        <p className="note">{t("Xodim va kompyuter alohida: har bir yozuv kelgan paytdagi xodimga biriktiriladi. Yangi Windows akkaunti paydo bo'lsa, avtomatik yangi xodim yaratiladi — ismini tasdiqlang.")}</p>
+        <div className="tbl-wrap">
+          <table>
+            <thead><tr><th>{t("Xodim")}</th><th>{t("Lavozim")}</th><th>{t("Bo'lim")}</th><th>{t("Kompyuter")}</th><th>{t("Faollik")}</th><th>{t("Holat")}</th>{canEdit && <th></th>}</tr></thead>
+            <tbody>
+              {list.map((e) => (
+                <tr key={e.id} className={`click ${e.active ? "" : "row-off"}`} onClick={() => openEmployee(e.id)}>
+                  <td><b>{e.full_name}</b>{e.auto && <span className="chip warn" title={t("Yangi Windows akkaunti — ismini tasdiqlang")}>{t("Avtomatik")}</span>}</td>
+                  <td>{e.position || "—"}</td><td>{e.department || "—"}</td>
+                  <td>{e.devices.length ? e.devices.map((d) => <div key={`${d.agent_id}|${d.os_user || ""}`} className="mono">{d.hostname}{d.os_user ? ` · ${d.os_user}` : ""}</div>) : "—"}</td>
+                  <td>{e.last_seen ? timeAgo(e.last_seen) : "—"}</td>
+                  <td>{e.active ? <Chip sev="info">{t("Ishlaydi")}</Chip> : <span className="chip off">{t("Ishdan ketgan")}</span>}</td>
+                  {canEdit && <td><button className="mini" onClick={(ev) => { ev.stopPropagation(); setEditing(e); }}>{t("Tahrirlash")}</button></td>}
+                </tr>))}
+              {list.length === 0 && <tr><td colSpan="7"><Empty>{t("Topilmadi")}</Empty></td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      {editing && <EmployeeEdit emp={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reloadEmployees(); }} />}
+    </>
+  );
+}
+
+function EmployeeEdit({ emp, onClose, onSaved }) {
+  const [f, setF] = useState({ full_name: emp.full_name || "", position: emp.position || "", department: emp.department || "",
+                               note: emp.note || "", active: emp.id ? emp.active : true });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  async function save() {
+    setBusy(true); setErr("");
+    const body = { full_name: f.full_name.trim(), position: f.position || null, department: f.department || null, note: f.note || null };
+    try { if (emp.id) await api.updateEmployee(emp.id, { ...body, active: f.active }); else await api.createEmployee(body); onSaved(); }
+    catch (e) { setErr(e.detail || t("Saqlab bo'lmadi")); } finally { setBusy(false); }
+  }
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3>{emp.id ? t("Xodimni tahrirlash") : t("Yangi xodim")}</h3>
+        <label>{t("F.I.Sh.")}<input value={f.full_name} onChange={set("full_name")} autoFocus /></label>
+        <label>{t("Lavozim")}<input value={f.position} onChange={set("position")} /></label>
+        <label>{t("Bo'lim")}<input value={f.department} onChange={set("department")} /></label>
+        <label>{t("Izoh")}<input value={f.note} onChange={set("note")} /></label>
+        {emp.id && <label className="check"><input type="checkbox" checked={f.active} onChange={set("active")} /> {t("Ishlaydi (belgini olib tashlang — ishdan ketgan)")}</label>}
+        {err && <div className="err">{err}</div>}
+        <div className="modal-actions">
+          <button className="ghost" onClick={onClose}>{t("Bekor qilish")}</button>
+          <button className="primary" disabled={!f.full_name.trim() || busy} onClick={save}>{t("Saqlash")}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -227,7 +429,7 @@ function EventsTable({ events, amap, onOpen }) {
           {events.map((e) => (
             <tr key={e.id} className="click" onClick={() => open(e)} title={t("Batafsil ko'rish")}>
               <td className="mono">{shortWhen(e.occurred_at)}</td>
-              <td><Emp id={e.agent_id} /></td>
+              <td><Emp row={e} /></td>
               <td><Chip sev={e.severity} /></td>
               <td>{t(TYPE_LABEL[e.type] || e.type)}</td>
               <td>{e.app ? <span className="muted">{e.app} · </span> : null}{eventDesc(e)}</td>
@@ -272,7 +474,7 @@ function DetectionsTable({ items, amap, onOpen }) {
           {items.map((d) => (
             <tr key={d.id} className="click" onClick={() => onOpen(d)} title={t("Manbani ochish")}>
               <td className="mono">{shortWhen(d.occurred_at)}</td>
-              <td><Emp id={d.agent_id} /></td>
+              <td><Emp row={d} /></td>
               <td>{d.source === "file" ? t("Fayl") : t("Yozishma")}</td>
               <td><Chip sev="crit">{kindText(d.kinds)}</Chip></td>
               <td className="snippet">{d.snippet}</td>
@@ -360,7 +562,7 @@ export function Screenshots({ amap, agents = [] }) {
                 <div className="shot" key={s.id} onClick={() => setZoom(s)} style={{ cursor: "zoom-in" }}>
                   <img src={mediaUrl(s.url)} alt={s.title || t("skrinshot")} loading="lazy" />
                   <div className="shot-meta">
-                    <div className="shot-app"><Emp id={s.agent_id} /></div>
+                    <div className="shot-app"><Emp row={s} /></div>
                     <div className="shot-time">{s.app || t("Ekran")} · {hhmm(s.occurred_at)}</div>
                   </div>
                 </div>
@@ -474,7 +676,7 @@ export function GlobalSearch({ amap }) {
                       <tr key={`${r.source}-${r.id}`} className="click" title={t("Batafsil ko'rish")}
                         onClick={() => (r.source === "file" ? openFile(r.id) : openEvent(r.id))}>
                         <td className="mono">{fmtDateTime(r.occurred_at)}</td>
-                        <td><Emp id={r.agent_id} /></td>
+                        <td><Emp row={r} /></td>
                         <td>
                           {r.source === "file" ? t("📎 Fayl") : (t(TYPE_LABEL[r.type] || r.channel))}
                           {r.app ? <div className="sub">{appLabel(r.app)}</div> : null}
@@ -560,25 +762,31 @@ function shortWhen(iso) {
     ? hhmm(iso) : d.toLocaleDateString(getLocale(), { day: "2-digit", month: "2-digit" });
 }
 
-export function TelegramView({ amap, agents = [], period, fixedAgentId }) {
+export function TelegramView({ amap, agents = [], period, fixedAgentId, fixedEmployeeId }) {
+  const { emap } = useApp();
   const [agentId, setAgentId] = useState(fixedAgentId ? String(fixedAgentId) : "all");
+  const who = (c) => (c.employee_id && emap[c.employee_id]) || nm(amap, c.agent_id);
+  const fixed = fixedAgentId || fixedEmployeeId;
   const [chats, setChats] = useState(null);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(null);          // { agent_id, chat }
   const [msgs, setMsgs] = useState([]);
   const [mq, setMq] = useState("");
+  const [allTraces, setAllTraces] = useState(false);   // tasdiqlanmagan izlar ham (aniq belgi bilan)
   const box = useRef(null);
   const stick = useRef(true);
   const pf = periodQuery(period);
 
   useEffect(() => {
     let on = true;
-    const load = () => api.messengerChats({ ...(agentId === "all" ? {} : { agent_id: agentId }), ...pf })
+    const load = () => api.messengerChats({ ...(agentId === "all" ? {} : { agent_id: agentId }),
+      ...(fixedEmployeeId ? { employee_id: fixedEmployeeId } : {}), ...pf })
       .then((r) => {
         if (!on) return;
         setChats(r);
-        setSel((s) => (s && r.some((c) => c.agent_id === s.agent_id && c.chat === s.chat))
-          ? s : (r[0] ? { agent_id: r[0].agent_id, chat: r[0].chat } : null));
+        const same = (c, s) => c.agent_id === s.agent_id && c.chat === s.chat && (c.employee_id || null) === (s.employee_id || null);
+        setSel((s) => (s && r.some((c) => same(c, s)))
+          ? s : (r[0] ? { agent_id: r[0].agent_id, employee_id: r[0].employee_id, chat: r[0].chat } : null));
       })
       .catch(() => on && setChats([]));
     load();
@@ -590,34 +798,36 @@ export function TelegramView({ amap, agents = [], period, fixedAgentId }) {
   useEffect(() => {
     if (!sel) { setMsgs([]); return undefined; }
     let on = true; stick.current = true;
-    const load = () => api.messengerMessages(sel.agent_id, sel.chat, 300, pf).then((r) => on && setMsgs(r)).catch(() => {});
+    const load = () => api.messengerMessages(sel.agent_id, sel.chat, 300, { ...pf, ...(sel.employee_id ? { employee_id: sel.employee_id } : {}),
+      ...(allTraces ? { all_traces: true } : {}) })
+      .then((r) => on && setMsgs(r)).catch(() => {});
     load();
     const id = setInterval(load, 10000);
     return () => { on = false; clearInterval(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel?.agent_id, sel?.chat, period?.from, period?.to]);
+  }, [sel?.agent_id, sel?.employee_id, sel?.chat, period?.from, period?.to, allTraces]);
 
   useEffect(() => { const el = box.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [msgs]);
   function onScroll() { const el = box.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }
 
-  const list = (chats || []).filter((c) => !q || `${chatTitle(c.chat)} ${nm(amap, c.agent_id)} ${c.last_text}`.toLowerCase().includes(q.toLowerCase()));
+  const list = (chats || []).filter((c) => !q || `${chatTitle(c.chat)} ${who(c)} ${c.last_text}`.toLowerCase().includes(q.toLowerCase()));
   const shown = mq ? msgs.filter((m) => (m.text || m.file?.filename || "").toLowerCase().includes(mq.toLowerCase())) : msgs;
-  const cur = (chats || []).find((c) => sel && c.agent_id === sel.agent_id && c.chat === sel.chat);
+  const cur = (chats || []).find((c) => sel && c.agent_id === sel.agent_id && c.chat === sel.chat && (c.employee_id || null) === (sel.employee_id || null));
   const dayOf = (iso) => toDate(iso).toLocaleDateString(getLocale(), { day: "2-digit", month: "long", year: "numeric" });
   let lastDay = "";
 
   return (
     <div className="view">
-      {!fixedAgentId && <p className="note">{t("Telegram yozishmalari: xodim kim bilan yozishgani, xabarlar va yuborilgan/qabul qilingan fayllar. Chat nomi Telegram oyna sarlavhasidan olinadi.")}</p>}
+      {!fixed && <p className="note">{t("Telegram yozishmalari: xodim kim bilan yozishgani, xabarlar va yuborilgan/qabul qilingan fayllar. Chat nomi Telegram oyna sarlavhasidan olinadi.")}</p>}
       <div className="tg">
         <div className="tg-head">
           <div className="tg-ico">✈</div>
           <div className="tg-ttl">
             <div className="ttl">{cur ? chatTitle(cur.chat) : t("Chat tanlang")}</div>
-            {cur && <div className="sub2">{nm(amap, cur.agent_id)} · {t("{n} xabar", { n: cur.count })} · {t("{n} fayl", { n: cur.files })}</div>}
+            {cur && <div className="sub2">{who(cur)} · {t("{n} xabar", { n: cur.count })} · {t("{n} fayl", { n: cur.files })}</div>}
           </div>
           <div className="sp" />
-          {!fixedAgentId && <SearchSelect options={agentOptions(agents)} value={agentId}
+          {!fixed && <SearchSelect options={agentOptions(agents)} value={agentId}
             onChange={(v) => { setAgentId(v); setSel(null); }} placeholder={t("Xodim qidirish...")} />}
         </div>
         <div className="tgwrap">
@@ -627,15 +837,15 @@ export function TelegramView({ amap, agents = [], period, fixedAgentId }) {
               {chats === null ? <div className="empty">{t("Yuklanmoqda...")}</div>
                 : list.length === 0 ? <div className="empty">{t("Chatlar yo'q")}</div>
                 : list.map((c) => {
-                  const on = sel && sel.agent_id === c.agent_id && sel.chat === c.chat;
+                  const on = sel && sel.agent_id === c.agent_id && sel.chat === c.chat && (sel.employee_id || null) === (c.employee_id || null);
                   return (
-                    <div key={`${c.agent_id}|${c.chat}`} className={`tgchat ${on ? "active" : ""}`}
-                      onClick={() => setSel({ agent_id: c.agent_id, chat: c.chat })}>
+                    <div key={`${c.agent_id}|${c.employee_id || ""}|${c.chat}`} className={`tgchat ${on ? "active" : ""}`}
+                      onClick={() => setSel({ agent_id: c.agent_id, employee_id: c.employee_id, chat: c.chat })}>
                       <div className="tgav" style={{ background: c.chat ? avColor(c.chat) : "#94a3b8" }}>{c.chat ? initials(c.chat) : "?"}</div>
                       <div className="tgmeta">
                         <div className="tgname"><span>{chatTitle(c.chat)}</span><time>{c.last_at ? shortWhen(c.last_at) : ""}</time></div>
-                        <div className="tglm">{c.last_dir === "out" && <b>{nm(amap, c.agent_id).split(" ")[0]}: </b>}{c.last_text}</div>
-                        {agentId === "all" && <div className="tgwho">{nm(amap, c.agent_id)}</div>}
+                        <div className="tglm">{c.last_dir === "out" && <b>{who(c).split(" ")[0]}: </b>}{c.last_text}</div>
+                        {agentId === "all" && !fixedEmployeeId && <div className="tgwho">{who(c)}</div>}
                       </div>
                       {c.files > 0 && <span className="tgfiles" title={t("{n} fayl", { n: c.files })}>📎 {c.files}</span>}
                     </div>
@@ -644,7 +854,9 @@ export function TelegramView({ amap, agents = [], period, fixedAgentId }) {
             </div>
           </aside>
           <section className="tgpane">
-            <div className="tgsearch"><SearchBox value={mq} onChange={setMq} placeholder={t("Xabarlarni qidirish...")} /></div>
+            <div className="tgsearch"><SearchBox value={mq} onChange={setMq} placeholder={t("Xabarlarni qidirish...")} />
+              <label className="check tgall" title={t("Terilgan, lekin yuborilgani tasdiqlanmagan matn va buferga nusxalangan fayllar ham — alohida belgi bilan")}>
+                <input type="checkbox" checked={allTraces} onChange={(e) => setAllTraces(e.target.checked)} /> {t("Barcha izlar")}</label></div>
             <div className="tgmsgs" ref={box} onScroll={onScroll}>
               {!sel ? <div className="tgempty">{t("Chap tomondan chat tanlang")}</div>
                 : shown.length === 0 ? <div className="tgempty">{t("Bu chatda xabar yo'q")}</div>
@@ -653,7 +865,9 @@ export function TelegramView({ amap, agents = [], period, fixedAgentId }) {
                   return (
                     <Fragment key={m.id}>
                       {sep && <div className="tgday">{d}</div>}
-                      <div className={`bub ${m.direction} ${m.flag ? "flag" : ""}`}>
+                      <div className={`bub ${m.direction} ${m.flag ? "flag" : ""} ${m.confirmed === false ? "unconfirmed" : ""}`}
+                        title={m.evidence ? `${t("Dalil")}: ${t(m.evidence)}` : undefined}>
+                        {m.confirmed === false && <div className="tgunconf">⚠ {t(m.evidence)}</div>}
                         {m.kind === "file" ? (
                           <div className="fcard">
                             <div className="fic">📄</div>
@@ -663,7 +877,19 @@ export function TelegramView({ amap, agents = [], period, fixedAgentId }) {
                             </div>
                             <button className="mini dl" onClick={() => downloadCaptured(m.file)} title={t("Yuklab olish")}>⬇</button>
                           </div>
-                        ) : <div>{mq ? highlight(m.text, mq) : m.text}</div>}
+                        ) : (
+                          <>
+                            {m.sender && m.direction === "in" && <div className="tgsender">{m.sender}</div>}
+                            {m.forwarded_from && <div className="tgfwd">↪ {t("Uzatilgan")}: {m.forwarded_from}</div>}
+                            {m.files?.length ? m.files.map((f, i) => (
+                              <div key={i} className="fcard">
+                                <div className="fic">📎</div>
+                                <div><div className="fname">{f.name}</div>
+                                  <div className="sub">{f.size ? `${f.size} · ` : ""}{t("fayl nusxasi olinmagan")}</div></div>
+                              </div>
+                            )) : <div>{mq ? highlight(m.text, mq) : m.text}</div>}
+                          </>
+                        )}
                         <time>{m.flag && <span className="flagtxt">{t("Maxfiy")} · </span>}{m.source === "keyboard" ? "⌨ " : ""}{hhmm(m.at)}</time>
                       </div>
                     </Fragment>
@@ -697,7 +923,7 @@ function EventsByType({ amap, types, title, note, cols }) {
               {items.map((e) => (
                 <tr key={e.id} className="click" onClick={() => openEvent(e.id)} title={t("Batafsil ko'rish")}>
                   <td className="mono">{shortWhen(e.occurred_at)}</td>
-                  <td><Emp id={e.agent_id} /></td>
+                  <td><Emp row={e} /></td>
                   <td><Chip sev={e.severity} /></td>
                   <td>
                     {e.title || eventDesc(e)}
@@ -778,7 +1004,7 @@ export function WorkTime() {
               {rows.map((r) => (
                 <tr key={r.agent_id} className="click" title={t("Batafsil ko'rish")}
                   onClick={() => drill({ kind: "events", title: `${r.name} · ${day}`, filter: { agent_id: r.agent_id, ...periodQuery({ from: day, to: day }) }, noPeriod: true })}>
-                  <td><Emp id={r.agent_id} name={r.name} /></td>
+                  <td><Emp id={r.agent_id} /></td>
                   <td className="mono">{hm(r.first)}</td>
                   <td className="mono">{hm(r.last)}</td>
                   <td>{fmtDur(r.active_seconds)}</td>
@@ -835,7 +1061,7 @@ export function Files({ amap }) {
                   <tr key={f.id} className="click" onClick={() => openFile(f.id)} title={t("Ko'rish")}>
                     <td><b>{f.filename}</b>{f.extract_method && !["text", "none", "missing"].includes(f.extract_method) && <span className="tag sm">{f.extract_method.toUpperCase()}</span>}
                       {f.source_path && <div className="sub mono snippet-path" title={f.source_path}>{f.source_path}</div>}</td>
-                    <td><Emp id={f.agent_id} /></td>
+                    <td><Emp row={f} /></td>
                     <td className="snippet-path" title={fileOrigin(f)}>{fileOrigin(f) || "—"}</td>
                     <td><Chip sev="info">{f.channel || "—"}</Chip></td>
                     <td>{f.severity === "crit" ? <Chip sev="crit">{t("Maxfiy")}</Chip> : <span className="muted">—</span>}</td>
@@ -1183,7 +1409,7 @@ function FilesMini({ items, amap, onOpen }) {
         <tbody>
           {items.map((f) => (
             <tr key={f.id} className="click" onClick={() => onOpen(f)}>
-              <td><b>{f.filename}</b></td><td><Emp id={f.agent_id} /></td><td>{f.channel || "—"}</td>
+              <td><b>{f.filename}</b></td><td><Emp row={f} /></td><td>{f.channel || "—"}</td>
               <td className="mono">{fmtSize(f.size)}</td><td>{shortWhen(f.occurred_at)}</td>
             </tr>
           ))}
@@ -1229,11 +1455,11 @@ function DrillDrawer({ spec, onClose }) {
 }
 
 function EventDetail({ ev, onClose }) {
-  const { openEmployee } = useApp();
+  const { openEmployee, employeeOfAgent } = useApp();
   const det = ev.details && typeof ev.details === "object" ? ev.details : {};
   const rows = [
     [t("Vaqt"), fmtDateTime(ev.occurred_at)],
-    [t("Xodim"), <Emp id={ev.agent_id} />],
+    [t("Xodim"), <Emp row={ev} />],
     [t("Tur"), t(TYPE_LABEL[ev.type] || ev.type)],
     [t("Daraja"), <Chip sev={ev.severity} />],
     ev.app && [t("Dastur"), appLabel(ev.app)],
@@ -1256,7 +1482,7 @@ function EventDetail({ ev, onClose }) {
         {ev.text && <><div className="fld">{t("Matn")}</div><pre className="snip">{ev.text}</pre></>}
         <details className="tech"><summary>{t("Texnik tafsilotlar")}</summary><pre className="snip">{JSON.stringify(det, null, 2)}</pre></details>
         <div className="modal-actions">
-          <button className="ghost" onClick={() => { onClose(); openEmployee(ev.agent_id); }}>{t("Xodim profili")}</button>
+          <button className="ghost" onClick={() => { onClose(); openEmployee(ev.employee_id || employeeOfAgent(ev.agent_id)); }}>{t("Xodim profili")}</button>
           <button className="primary" onClick={onClose}>{t("Yopish")}</button>
         </div>
       </div>
@@ -1266,18 +1492,18 @@ function EventDetail({ ev, onClose }) {
 
 // ---------- Xodim profili (Datagaze uslubida: tablar, birinchisi — Telegram) ----------
 const EMP_TABS = [
-  { k: "telegram", l: "Telegram" }, { k: "events", l: "Hodisalar" }, { k: "dlp", l: "Maxfiy ma'lumot" },
+  { k: "timeline", l: "Faoliyat tasmasi" }, { k: "telegram", l: "Telegram" }, { k: "live", l: "Jonli kuzatuv" }, { k: "events", l: "Hodisalar" }, { k: "dlp", l: "Maxfiy ma'lumot" },
   { k: "files", l: "Fayllar" }, { k: "web", l: "Veb-saytlar" }, { k: "msgs", l: "Yozishmalar" },
 ];
-function EmpList({ kind, agentId }) {
+function EmpList({ kind, employeeId }) {
   const { pq, pk, amap, openEvent, openFile, openDetection } = useApp();
-  const base = { ...pq, agent_id: agentId };
+  const base = { ...pq, employee_id: employeeId };
   const fetcher = kind === "dlp" ? (l, o) => api.detections(l, o, base)
     : kind === "files" ? (l, o) => api.files(l, o, base)
     : kind === "web" ? (l, o) => api.events(l, o, { ...base, type: "web" })
     : kind === "msgs" ? (l, o) => api.events(l, o, { ...base, types: "keyboard,clipboard,telegram,email" })
     : (l, o) => api.events(l, o, base);
-  const { items, total, page, setPage, size } = usePaged(fetcher, { size: 25, deps: [kind, agentId, pk] });
+  const { items, total, page, setPage, size } = usePaged(fetcher, { size: 25, deps: [kind, employeeId, pk] });
   return (
     <>
       <div className="sub" style={{ marginBottom: 8 }}>{t("{n} ta yozuv", { n: total })}</div>
@@ -1289,47 +1515,187 @@ function EmpList({ kind, agentId }) {
   );
 }
 
-function EmployeeProfile({ agentId, onClose }) {
-  const { amap, period } = useApp();
-  const [tab, setTab] = useState("telegram");
-  const [agent, setAgent] = useState(null);
+// Jonli kuzatuv: xodim ekrani ~1 kadr/s. Kadrlar serverda saqlanmaydi; seans boshlanishi audit'ga yoziladi.
+function LiveView({ agentId, online }) {
+  const [src, setSrc] = useState(null);
+  const [state, setState] = useState("connecting");   // connecting | live | stale | noresp | error
+  const [fps, setFps] = useState(0);
+  const boxRef = useRef(null);
   useEffect(() => {
-    api.agents(200, 0).then((r) => setAgent(r.items.find((a) => a.id === agentId) || null)).catch(() => {});
+    let alive = true, url = null, seq = 0, lastAt = Date.now(), frames = [];
+    const keep = () => api.liveStart(agentId).catch(() => setState("error"));
+    keep();
+    const k = setInterval(keep, 10000);
+    const tick = async () => {
+      if (!alive) return;
+      try {
+        const r = await api.liveFrame(agentId, seq);
+        if (r && alive) {
+          seq = r.seq;
+          const u = URL.createObjectURL(r.blob);
+          if (url) URL.revokeObjectURL(url);
+          url = u; setSrc(u); lastAt = Date.now();
+          frames = [...frames.filter((x) => lastAt - x < 5000), lastAt];
+          setFps(frames.length / 5);
+          setState(r.stale ? "stale" : "live");
+        } else if (Date.now() - lastAt > 15000) {
+          setState((s) => (s === "connecting" || s === "noresp" ? "noresp" : "stale"));
+        }
+      } catch { setState("error"); }
+      if (alive) setTimeout(tick, 500);
+    };
+    tick();
+    return () => { alive = false; clearInterval(k); api.liveStop(agentId).catch(() => {}); if (url) URL.revokeObjectURL(url); };
   }, [agentId]);
+  const label = { connecting: t("Ulanmoqda…"), live: t("Jonli"), stale: t("Kadr eskirdi — agent javob bermayapti"),
+                  noresp: online ? t("Agent javob bermayapti") : t("Xodim kompyuteri oflayn"), error: t("Xato") }[state];
+  const full = () => { const el = boxRef.current; if (el?.requestFullscreen) el.requestFullscreen().catch(() => {}); };
+  return (
+    <div className="live">
+      <div className="live-bar">
+        <span className={`live-dot ${state}`} /> <b>{label}</b>
+        {state === "live" && <span className="muted"> · {fps.toFixed(1)} {t("kadr/s")}</span>}
+        <div className="sp" />
+        <button className="mini" onClick={full} disabled={!src}>⛶ {t("To'liq ekran")}</button>
+      </div>
+      <div className="live-box" ref={boxRef} onDoubleClick={full}>
+        {src ? <img src={src} alt={t("Jonli kuzatuv")} /> : <div className="live-empty">{label}</div>}
+      </div>
+      <p className="muted small">{t("Kuzatuv seansi audit jurnaliga yoziladi. Ekran tasvirlari saqlanmaydi.")}</p>
+    </div>
+  );
+}
+
+function EmployeeProfile({ employeeId, onClose }) {
+  const { period, employees, amap } = useApp();
+  const [tab, setTab] = useState("timeline");
+  const [hist, setHist] = useState([]);
+  const emp = employees.find((e) => e.id === employeeId) || null;
+  useEffect(() => { api.employeeHistory(employeeId).then(setHist).catch(() => setHist([])); }, [employeeId]);
   useEffect(() => {
     const k = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
-  const name = nm(amap, agentId);
-  const online = agent && (Date.now() - toDate(agent.last_seen).getTime()) < 5 * 60 * 1000;
+  const name = emp?.full_name || `#${employeeId}`;
+  const devices = emp?.devices || [];
+  const liveAgent = devices[0]?.agent_id;
+  const online = devices.some((d) => (Date.now() - toDate(d.last_seen).getTime()) < 5 * 60 * 1000);
   return (
     <div className="drawer-bg" onClick={onClose}>
       <aside className="drawer wide" onClick={(e) => e.stopPropagation()}>
         <div className="emp-head">
           <div className="emp-av" style={{ background: avColor(name) }}>{initials(name)}{online && <i className="emp-online" />}</div>
           <div className="emp-info">
-            <h3>{name}</h3>
+            <h3>{name} {emp && !emp.active && <span className="chip off">{t("Ishdan ketgan")}</span>}
+              {emp?.auto && <span className="chip warn" title={t("Yangi Windows akkaunti — ismini tasdiqlang")}>{t("Avtomatik")}</span>}</h3>
             <div className="emp-meta">
-              {agent?.hostname && <span>🖥 {agent.hostname}</span>}
-              {agent?.ip_address && <span>🖧 {agent.ip_address}</span>}
-              {agent?.os_name && <span>{agent.os_name}</span>}
-              {agent?.agent_version && <span>v{agent.agent_version}</span>}
-              {agent && <span>{online ? t("Onlayn") : t("Oflayn")} · {timeAgo(agent.last_seen)}</span>}
+              {emp?.position && <span>{emp.position}</span>}
+              {emp?.department && <span>{emp.department}</span>}
+              {devices.length === 0 && <span>{t("Hozir qurilma biriktirilmagan")}</span>}
+              {devices.map((d) => (
+                <span key={`${d.agent_id}|${d.os_user || ""}`} title={t("Biriktirilgan: {d}", { d: toDate(d.since).toLocaleDateString(getLocale()) })}>
+                  🖥 {d.hostname}{d.os_user ? ` · ${d.os_user}` : ""} · {timeAgo(d.last_seen)}
+                </span>
+              ))}
             </div>
           </div>
           <div className="sp" />
+          {liveAgent && <button className="live-btn" onClick={() => setTab("live")} title={t("Xodim ekranini jonli ko'rish")}>● {t("Jonli kuzatuv")}</button>}
           <button className="ghost" onClick={onClose} title={t("Yopish")}>✕</button>
         </div>
         <div className="tabs">
-          {EMP_TABS.map((x) => <button key={x.k} className={tab === x.k ? "active" : ""} onClick={() => setTab(x.k)}>{t(x.l)}</button>)}
+          {EMP_TABS.filter((x) => x.k !== "live" || liveAgent).map((x) => (
+            <button key={x.k} className={tab === x.k ? "active" : ""} onClick={() => setTab(x.k)}>{t(x.l)}</button>))}
+          <button className={tab === "devices" ? "active" : ""} onClick={() => setTab("devices")}>{t("Qurilmalar tarixi")}</button>
         </div>
         <div className="drawer-body">
           {tab === "telegram"
-            ? <TelegramView amap={amap} period={period} fixedAgentId={agentId} />
-            : <EmpList kind={tab} agentId={agentId} />}
+            ? <TelegramView amap={amap} period={period} fixedEmployeeId={employeeId} />
+            : tab === "live" ? <LiveView agentId={liveAgent} online={online} />
+            : tab === "devices" ? <AssignmentHistory rows={hist} />
+            : tab === "timeline" ? <ActivityTimeline employeeId={employeeId} />
+            : <EmpList kind={tab} employeeId={employeeId} />}
         </div>
       </aside>
+    </div>
+  );
+}
+
+// Faoliyat tasmasi: xodimning BARCHA izlari bitta vaqt chizig'ida (hech narsa yashirilmaydi, turi aniq ko'rsatiladi)
+const TL_ICON = { active_window: "🪟", keyboard: "⌨", clipboard: "📋", web: "🌐", telegram: "✈", usb: "🔌", printer: "🖨",
+  print: "🖨", software: "📦", file_monitor: "📁", file: "📄", screenshot: "🖼", process: "▶", session: "🔒", agent: "🛡" };
+const TL_FILTERS = [["", "Hammasi"], ["keyboard,clipboard,telegram", "Yozishmalar"], ["web", "Veb-saytlar"],
+  ["file,file_monitor,usb", "Fayllar va USB"], ["print,printer", "Chop etish"], ["process,software", "Dasturlar"],
+  ["session,agent", "Seans va agent"], ["screenshot", "Skrinshotlar"]];
+function ActivityTimeline({ employeeId }) {
+  const { pq, pk, openEvent, openFile } = useApp();
+  const [types, setTypes] = useState("");
+  const [items, setItems] = useState(null);
+  const [more, setMore] = useState(false);
+  const [shot, setShot] = useState(null);
+  const load = (off = 0) => api.timeline({ employee_id: employeeId, limit: 100, offset: off, types, ...pq })
+    .then((r) => { setItems((cur) => (off ? [...(cur || []), ...r.items] : r.items)); setMore(r.has_more); })
+    .catch(() => setItems([]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setItems(null); load(0); }, [employeeId, types, pk]);
+  let lastDay = "";
+  const dayOf = (v) => toDate(v).toLocaleDateString(getLocale(), { day: "2-digit", month: "long", year: "numeric" });
+  const desc = (x) => {
+    const d = x.details || {};
+    if (x.kind === "file") return `${x.title}${d.channel ? ` · ${t(TYPE_LABEL[d.channel] || d.channel)}` : ""}${x.text ? ` · ${x.text}` : ""}`;
+    if (x.type === "web") return `${x.title || ""}${d.url ? ` — ${d.url}` : ""}${d.duration_sec ? ` (${fmtDur(d.duration_sec)})` : ""}`;
+    if (x.type === "active_window") return `${x.app || ""} · ${x.title || ""}${d.duration_sec ? ` (${fmtDur(d.duration_sec)})` : ""}`;
+    if (x.type === "print") return `${x.title || ""}${d.printer ? ` · ${d.printer}` : ""}${d.pages ? ` · ${d.pages} ${t("bet")}` : ""}`;
+    if (x.type === "telegram") return `${d.chat || x.title || ""}: ${x.text || ""}${d.direction === "out" ? ` (${t("yuborildi")})` : d.direction === "in" ? ` (${t("qabul qilindi")})` : ""}`;
+    return [x.app && x.type === "keyboard" ? x.app : "", x.title, x.text && x.text !== x.title ? x.text : ""].filter(Boolean).join(" · ");
+  };
+  return (
+    <div className="timeline">
+      <div className="seg wrap" style={{ marginBottom: 10 }}>
+        {TL_FILTERS.map(([k, l]) => <button key={k || "all"} className={types === k ? "on" : ""} onClick={() => setTypes(k)}>{t(l)}</button>)}
+      </div>
+      {items === null ? <Empty>{t("Yuklanmoqda…")}</Empty> : items.length === 0 ? <Empty>{t("Topilmadi")}</Empty> : (
+        <div className="tl-list">
+          {items.map((x) => {
+            const day = dayOf(x.at); const sep = day !== lastDay; lastDay = day;
+            return (
+              <Fragment key={`${x.kind}${x.id}`}>
+                {sep && <div className="tl-day">{day}</div>}
+                <div className={`tl-row sev-${x.severity}`}
+                  onClick={() => (x.kind === "event" ? openEvent(x.id) : x.kind === "file" ? openFile(x.id) : setShot(x.url))}>
+                  <time>{hhmm(x.at)}</time>
+                  <span className="tl-ic" title={t(TYPE_LABEL[x.type] || x.type)}>{TL_ICON[x.type] || "•"}</span>
+                  <span className="tl-type">{t(TYPE_LABEL[x.type] || x.type)}</span>
+                  <span className="tl-desc">{desc(x)}</span>
+                  {x.severity !== "info" && <Chip sev={x.severity}>{x.severity === "crit" ? t("Maxfiy") : t("Diqqat")}</Chip>}
+                </div>
+              </Fragment>
+            );
+          })}
+          {more && <button className="mini" onClick={() => load(items.length)}>{t("Yana yuklash")}</button>}
+        </div>
+      )}
+      {shot && <div className="modal-bg" onClick={() => setShot(null)}><img className="tl-shot" src={mediaUrl(shot)} alt="" /></div>}
+    </div>
+  );
+}
+
+// Xodim qaysi kompyuterda qachondan qachongacha ishlagan — yozuvlar shu davrlarga qarab muhrlangan
+function AssignmentHistory({ rows }) {
+  const d = (v) => (v ? toDate(v).toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" }) : t("hozirgacha"));
+  return (
+    <div className="tbl-wrap">
+      <p className="note">{t("Har bir yozuv kelgan paytdagi xodimga biriktiriladi. Kompyuter boshqa xodimga o'tkazilsa, oldingi ishlar shu xodimda qoladi.")}</p>
+      <table>
+        <thead><tr><th>{t("Kompyuter")}</th><th>{t("Windows akkaunti")}</th><th>{t("Qachondan")}</th><th>{t("Qachongacha")}</th><th>{t("Kim")}</th><th>{t("Sabab")}</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}><td className="mono">{r.hostname || `#${r.agent_id}`}</td><td className="mono">{r.os_user || t("barchasi")}</td>
+              <td>{d(r.from)}</td><td>{d(r.to)}</td><td>{r.by || "—"}</td><td>{r.reason || "—"}</td></tr>))}
+          {rows.length === 0 && <tr><td colSpan="6"><Empty>{t("Topilmadi")}</Empty></td></tr>}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -1339,17 +1705,24 @@ export function DrillHost({ amap, period, go, children }) {
   const [spec, setSpec] = useState(null);
   const [rec, setRec] = useState(null);
   const [emp, setEmp] = useState(null);
+  const [employees, setEmployees] = useState([]);
+  const reloadEmployees = () => api.employees().then(setEmployees).catch(() => {});
+  useEffect(() => { reloadEmployees(); const id = setInterval(reloadEmployees, 60000); return () => clearInterval(id); }, []);
+  const emap = {};
+  employees.forEach((e) => { emap[e.id] = e.full_name; });
+  const employeeOfAgent = (agentId) => employees.find((e) => e.devices.some((d) => d.agent_id === agentId))?.id || null;
   const pq = periodQuery(period);
   const pk = `${period?.from || ""}|${period?.to || ""}`;
   async function openEvent(id) { if (!id) return; try { setRec({ kind: "event", data: await api.event(id) }); } catch { /* */ } }
   async function openFile(id) { if (!id) return; try { setRec({ kind: "file", data: await api.fileOpen(id) }); } catch { /* */ } }
   function openDetection(d) { if (d.source === "file") openFile(d.ref_id); else openEvent(d.ref_id); }
   const openEmployee = (id) => { if (id) { setSpec(null); setEmp(id); } };
-  const value = { period, pq, pk, amap, go, drill: setSpec, openEvent, openFile, openDetection, openEmployee };
+  const value = { period, pq, pk, amap, emap, employees, employeeOfAgent, reloadEmployees,
+                  go, drill: setSpec, openEvent, openFile, openDetection, openEmployee };
   return (
     <AppCtx.Provider value={value}>
       {children}
-      {emp && <EmployeeProfile agentId={emp} onClose={() => setEmp(null)} />}
+      {emp && <EmployeeProfile employeeId={emp} onClose={() => setEmp(null)} />}
       {spec && <DrillDrawer spec={spec} onClose={() => setSpec(null)} />}
       {rec?.kind === "event" && <EventDetail ev={rec.data} onClose={() => setRec(null)} />}
       {rec?.kind === "file" && <FileViewer file={rec.data} onClose={() => setRec(null)} />}

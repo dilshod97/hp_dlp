@@ -83,3 +83,86 @@ def test_license_tamper_detected(tmp_path):
     payload["max_agents"] = 9999
     f.write_text(json.dumps(payload))
     assert licensing.evaluate(str(f), pub).mode == "invalid"
+
+
+def test_messenger_structured_dedup_and_sent_file(client, agent, admin):
+    """Web A (Telegram Air) xabarlari: yo'nalish, yuboruvchi; klaviatura takrori va fayl takrori yashiriladi."""
+    chat = "Sinov chati WEBA"
+    ev = [
+        {"type": "telegram", "channel": "telegram", "app": "telegram_air.exe", "title": chat, "text": "Salom qalaysiz",
+         "occurred_at": "2026-12-12T05:00:00+00:00",
+         "details": {"chat": chat, "direction": "in", "msg_id": "1", "sender": "Ali", "source": "weba"}},
+        {"type": "telegram", "channel": "telegram", "app": "telegram_air.exe", "title": chat, "text": "Yaxshi rahmat",
+         "occurred_at": "2026-12-12T05:01:00+00:00",
+         "details": {"chat": chat, "direction": "out", "msg_id": "2", "source": "weba"}},
+        # xodim o'zi yozgan matn klaviaturadan ham keladi — panelda bir marta ko'rinishi kerak
+        {"type": "keyboard", "app": "telegram_air.exe", "title": chat, "text": "Yaxshi  rahmat",
+         "occurred_at": "2026-12-12T05:01:01+00:00", "details": {}},
+        {"type": "telegram", "channel": "telegram", "app": "telegram_air.exe", "title": chat, "text": "hisobot.txt",
+         "occurred_at": "2026-12-12T05:02:00+00:00",
+         "details": {"chat": chat, "direction": "out", "msg_id": "3", "kind": "file", "source": "weba",
+                     "files": [{"name": "hisobot.txt", "size": "1 KB"}]}},
+    ]
+    r = client.post("/api/v1/ingest/events", headers=AGENT, json={"agent_uid": agent, "events": ev})
+    assert r.status_code == 200, r.text
+    r = client.post("/api/v1/ingest/file", headers=AGENT,
+                    data={"agent_uid": agent, "filename": "hisobot.txt", "channel": "telegram_out",
+                          "context_app": "telegram_air.exe", "context_title": chat},
+                    files={"file": ("hisobot.txt", b"oddiy hisobot matni", "text/plain")})
+    assert r.status_code == 200, r.text
+    aid = next(a["id"] for a in client.get("/api/v1/agents?limit=200", headers=admin).json()["items"] if a["hostname"] == "PC-TEST")
+    msgs = client.get(f"/api/v1/messenger/messages?agent_id={aid}&chat={chat}", headers=admin).json()
+    texts = [(m["kind"], m["direction"], m.get("text") or m.get("file", {}).get("filename")) for m in msgs]
+    assert texts == [("text", "in", "Salom qalaysiz"), ("text", "out", "Yaxshi rahmat"), ("file", "out", "hisobot.txt")], texts
+    assert msgs[0]["sender"] == "Ali"
+
+
+
+def test_messenger_never_shows_unconfirmed_as_sent(client, agent, admin):
+    """Nohaq ayblovga qarshi: bufer fayli chatga "yuborildi" bo'lib tushmaydi; tuzilmali chatda terilgan
+    (yuborilmagan) matn xabar sifatida ko'rinmaydi."""
+    chat = "Dalil chati"
+    ev = [{"type": "telegram", "channel": "telegram", "app": "telegram_air.exe", "title": chat, "text": "salom",
+           "occurred_at": "2026-12-12T06:00:00+00:00",
+           "details": {"chat": chat, "direction": "in", "msg_id": "77", "source": "weba"}},
+          # xodim terdi, lekin YUBORMADI (o'chirdi) — bu xabar emas
+          {"type": "keyboard", "app": "telegram_air.exe", "title": chat, "text": "maxfiy narsa yozib o'chirdim",
+           "occurred_at": "2026-12-12T06:01:00+00:00", "details": {}}]
+    assert client.post("/api/v1/ingest/events", headers=AGENT, json={"agent_uid": agent, "events": ev}).status_code == 200
+    # fayl buferga nusxalandi, o'sha payt shu chat ochiq edi — bu YUBORISH EMAS
+    r = client.post("/api/v1/ingest/file", headers=AGENT,
+                    data={"agent_uid": agent, "filename": "nusxa.docx", "channel": "clipboard",
+                          "context_app": "telegram_air.exe", "context_title": chat},
+                    files={"file": ("nusxa.docx", b"x", "application/octet-stream")})
+    assert r.status_code == 200
+    aid = next(a["id"] for a in client.get("/api/v1/agents?limit=200", headers=admin).json()["items"] if a["hostname"] == "PC-TEST")
+    msgs = client.get(f"/api/v1/messenger/messages?agent_id={aid}&chat={chat}", headers=admin).json()
+    assert [(m["kind"], m.get("text")) for m in msgs] == [("text", "salom")], msgs
+    assert msgs[0]["confirmed"] is True and "ID 77" in msgs[0]["evidence"]
+
+
+def test_queue_seq_dedupe_gap_and_reset(client, admin):
+    """Agent navbati: qayta yuborilgan (javob yo'qolgan) yozuv takrorlanmaydi; yo'qolgan va o'chirilgan navbat sezildi."""
+    uid = "queue-agent-000001"
+    client.post("/api/v1/ingest/hello", headers=AGENT, json={"agent_uid": uid, "hostname": "PC-Q", "os_user": "D\\\\q"})
+    ev = lambda t: {"type": "keyboard", "app": "notepad.exe", "title": "x", "text": t}  # noqa: E731
+    post = lambda evs, seqs, ep="EPOCH1": client.post("/api/v1/ingest/events", headers=AGENT, json={  # noqa: E731
+        "agent_uid": uid, "events": evs, "q_epoch": ep, "q_seqs": seqs}).json()
+    assert post([ev("Q-1"), ev("Q-2")], [1, 2])["accepted"] == 2
+    r = post([ev("Q-1"), ev("Q-2")], [1, 2])                       # javob yo'qolib qayta yuborildi
+    assert r["accepted"] == 0 and r["duplicates"] == 2
+    assert post([ev("Q-6")], [6])["accepted"] == 1                  # 3..5 yo'q (navbatdan o'chirilgan)
+    # fayl ham shu raqamlash bilan; takror fayl saqlanmaydi
+    f = lambda s: client.post("/api/v1/ingest/file", headers=AGENT, data={  # noqa: E731
+        "agent_uid": uid, "filename": "q.txt", "channel": "file", "q_epoch": "EPOCH1", "q_seq": str(s)},
+        files={"file": ("q.txt", b"q", "text/plain")}).json()
+    assert "saved" in f(7) and f(7) == {"duplicate": True}
+    assert post([ev("Q-new")], [1], ep="EPOCH2")["accepted"] == 1   # navbat papkasi o'chirildi -> yangi davr
+    aid = next(a["id"] for a in client.get("/api/v1/agents?limit=200", headers=admin).json()["items"] if a["hostname"] == "PC-Q")
+    texts = [e["text"] for e in client.get(f"/api/v1/events?agent_id={aid}&type=keyboard&limit=50", headers=admin).json()["items"]]
+    assert sorted(texts) == ["Q-1", "Q-2", "Q-6", "Q-new"]
+    warns = [e for e in client.get(f"/api/v1/events?agent_id={aid}&type=agent&limit=50", headers=admin).json()["items"]]
+    acts = {e["details"]["action"] for e in warns}
+    assert {"queue_gap", "queue_reset"} <= acts
+    gap = next(e for e in warns if e["details"]["action"] == "queue_gap")
+    assert gap["details"]["from"] == 3 and gap["details"]["to"] == 5

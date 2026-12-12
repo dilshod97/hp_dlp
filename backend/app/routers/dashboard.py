@@ -124,7 +124,7 @@ def list_events(
     severity: str | None = None, severities: str | None = None,
     type: str | None = None, types: str | None = None,
     day: str | None = None, app: str | None = None, agent_id: int | None = None,
-    title: str | None = None, q: str | None = None,
+    employee_id: int | None = None, title: str | None = None, q: str | None = None,
     frm: str | None = PeriodFrom, to: str | None = None,
     session: Session = Depends(get_session),
 ):
@@ -143,6 +143,8 @@ def list_events(
         conds.append(Event.app == app)
     if agent_id:
         conds.append(Event.agent_id == agent_id)
+    if employee_id:
+        conds.append(Event.employee_id == employee_id)
     if title:
         conds.append(Event.title == title)
     if q:
@@ -169,18 +171,21 @@ def get_event(event_id: int, request: Request, ctx: dict = Depends(require_conte
 # ---------- Skrinshotlar ----------
 @router.get("/screenshots", dependencies=[Depends(require_content)])
 def list_screenshots(limit: int = Query(40, le=200), offset: int = 0, agent_id: int | None = None,
+                     employee_id: int | None = None,
                      frm: str | None = PeriodFrom, to: str | None = None,
                      session: Session = Depends(get_session)):
     conds = [Screenshot.agent_id == agent_id] if agent_id else []
+    if employee_id:
+        conds.append(Screenshot.employee_id == employee_id)
     _with_period(conds, Screenshot.occurred_at, frm, to)
     total, rows = _paged(session, Screenshot, conds, Screenshot.occurred_at, limit, offset)
-    items = [ScreenshotOut(id=s.id, agent_id=s.agent_id, url=sign_media(s.path), app=s.app, title=s.title, occurred_at=s.occurred_at) for s in rows]
+    items = [ScreenshotOut(id=s.id, agent_id=s.agent_id, employee_id=s.employee_id, url=sign_media(s.path), app=s.app, title=s.title, occurred_at=s.occurred_at) for s in rows]
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 # ---------- Fayllar ----------
 def _file_out(f: CapturedFile, with_text: bool = False) -> FileOut:
-    return FileOut(id=f.id, agent_id=f.agent_id, filename=f.filename, url=sign_media(f.path),
+    return FileOut(id=f.id, agent_id=f.agent_id, employee_id=f.employee_id, filename=f.filename, url=sign_media(f.path),
                    source_path=f.source_path, source_url=f.source_url, context_app=f.context_app,
                    context_title=f.context_title, size=f.size, mime=f.mime, channel=f.channel,
                    severity=f.severity, occurred_at=f.occurred_at, extract_method=f.extract_method,
@@ -215,12 +220,14 @@ def download_file(file_id: int, request: Request, ctx: dict = Depends(require_co
 
 @router.get("/files", dependencies=[Depends(require_content)])
 def list_files(limit: int = Query(50, le=200), offset: int = 0, agent_id: int | None = None,
-               channel: str | None = None, severity: str | None = None, q: str | None = None,
+               employee_id: int | None = None, channel: str | None = None, severity: str | None = None, q: str | None = None,
                frm: str | None = PeriodFrom, to: str | None = None,
                session: Session = Depends(get_session)):
     conds = []
     if agent_id:
         conds.append(CapturedFile.agent_id == agent_id)
+    if employee_id:
+        conds.append(CapturedFile.employee_id == employee_id)
     if channel:
         conds.append(CapturedFile.channel == channel)
     if severity:
@@ -236,12 +243,14 @@ def list_files(limit: int = Query(50, le=200), offset: int = 0, agent_id: int | 
 # ---------- Aniqlashlar (DLP) ----------
 @router.get("/detections", dependencies=[Depends(require_content)])
 def list_detections(limit: int = Query(50, le=200), offset: int = 0, agent_id: int | None = None,
-                    kind: str | None = None, source: str | None = None,
+                    employee_id: int | None = None, kind: str | None = None, source: str | None = None,
                     frm: str | None = PeriodFrom, to: str | None = None,
                     session: Session = Depends(get_session)):
     conds = []
     if agent_id:
         conds.append(Detection.agent_id == agent_id)
+    if employee_id:
+        conds.append(Detection.employee_id == employee_id)
     if kind:
         conds.append(Detection.kinds.ilike(f"%{kind}%"))
     if source:
@@ -385,6 +394,7 @@ def global_search(
     request: Request,
     q: str = Query(..., min_length=1, max_length=200),
     limit: int = Query(50, le=200), offset: int = 0, agent_id: int | None = None,
+    employee_id: int | None = None,
     frm: str | None = PeriodFrom, to: str | None = None,
     ctx: dict = Depends(require_content),
     session: Session = Depends(get_session),
@@ -404,17 +414,20 @@ def global_search(
     if agent_id:
         ev_conds.append(Event.agent_id == agent_id)
         cf_conds.append(CapturedFile.agent_id == agent_id)
+    if employee_id:
+        ev_conds.append(Event.employee_id == employee_id)
+        cf_conds.append(CapturedFile.employee_id == employee_id)
     ev_total, ev_rows = _paged(session, Event, ev_conds, Event.occurred_at, CAP, 0)
     cf_total, cf_rows = _paged(session, CapturedFile, cf_conds, CapturedFile.occurred_at, CAP, 0)
 
     merged = []
     for e in ev_rows:
-        merged.append({"source": "event", "id": e.id, "agent_id": e.agent_id,
+        merged.append({"source": "event", "id": e.id, "agent_id": e.agent_id, "employee_id": e.employee_id,
                        "channel": e.channel or e.type, "type": e.type, "text": e.text or e.title or "",
                        "app": e.app, "severity": e.severity, "occurred_at": e.occurred_at})
     for f in cf_rows:
         inside = q.lower() not in (f.filename or "").lower()
-        merged.append({"source": "file", "id": f.id, "agent_id": f.agent_id,
+        merged.append({"source": "file", "id": f.id, "agent_id": f.agent_id, "employee_id": f.employee_id,
                        "channel": f.channel or "file", "type": "file", "text": f.filename,
                        "snippet": _snippet(f.content_text, q) if inside else None,
                        "extract_method": f.extract_method,
@@ -539,11 +552,13 @@ def worktime(day: str | None = None, frm: str | None = PeriodFrom, to: str | Non
     return sorted(out, key=lambda x: x["name"])
 
 
-def _usage(session: Session, typ: str, keyfn, hours, frm, to, agent_id):
+def _usage(session: Session, typ: str, keyfn, hours, frm, to, agent_id, employee_id=None):
     s, e = _stat_range(hours, frm, to)
     q = select(Event.app, Event.title, Event.details).where(Event.type == typ, *_range_conds(Event.occurred_at, s, e))
     if agent_id:
         q = q.where(Event.agent_id == agent_id)
+    if employee_id:
+        q = q.where(Event.employee_id == employee_id)
     totals: dict[str, dict] = {}
     for app, title, det in session.exec(q).all():
         key = keyfn(app, title) or "—"
@@ -555,9 +570,9 @@ def _usage(session: Session, typ: str, keyfn, hours, frm, to, agent_id):
 
 
 @router.get("/stats/app-usage", dependencies=[Depends(require_content)])
-def app_usage(hours: int = Query(24, le=8760), agent_id: int | None = None,
+def app_usage(hours: int = Query(24, le=8760), agent_id: int | None = None, employee_id: int | None = None,
               frm: str | None = PeriodFrom, to: str | None = None, session: Session = Depends(get_session)):
-    totals = _usage(session, "active_window", lambda app, title: app, hours, frm, to, agent_id)
+    totals = _usage(session, "active_window", lambda app, title: app, hours, frm, to, agent_id, employee_id)
     out = [{"app": a, "seconds": v["seconds"], "count": v["count"]} for a, v in totals.items()]
     return sorted(out, key=lambda x: -x["seconds"])
 
@@ -573,9 +588,59 @@ def message_apps(session: Session = Depends(get_session)):
 
 
 @router.get("/stats/site-usage", dependencies=[Depends(require_content)])
-def site_usage(hours: int = Query(24, le=8760), agent_id: int | None = None,
+def site_usage(hours: int = Query(24, le=8760), agent_id: int | None = None, employee_id: int | None = None,
                frm: str | None = PeriodFrom, to: str | None = None, session: Session = Depends(get_session)):
     """Veb-saytlarda o'tkazilgan vaqt (masalan kun.uz'da qancha)."""
-    totals = _usage(session, "web", lambda app, title: title, hours, frm, to, agent_id)
+    totals = _usage(session, "web", lambda app, title: title, hours, frm, to, agent_id, employee_id)
     out = [{"site": s, "seconds": v["seconds"], "count": v["count"]} for s, v in totals.items()]
     return sorted(out, key=lambda x: -x["seconds"])
+
+
+# ---------- Faoliyat tasmasi: xodimning BARCHA izlari bitta vaqt chizig'ida ----------
+@router.get("/timeline", dependencies=[Depends(require_content)])
+def timeline(employee_id: int | None = None, agent_id: int | None = None,
+             limit: int = Query(100, le=500), offset: int = Query(0, ge=0, le=20000),
+             types: str | None = None,
+             frm: str | None = PeriodFrom, to: str | None = None, session: Session = Depends(get_session)):
+    """Hodisalar (oyna, klaviatura, bufer, veb, Telegram, USB, chop etish, dastur, seans, agent holati),
+    ushlangan fayllar va skrinshotlar — eng yangisidan. Hech narsa yashirilmaydi; har yozuvning turi aniq."""
+    if not employee_id and not agent_id:
+        raise HTTPException(status_code=400, detail="employee_id yoki agent_id kerak")
+    want = {t.strip() for t in (types or "").split(",") if t.strip()}
+    n = limit + offset
+
+    def scope(model):
+        c = []
+        if employee_id:
+            c.append(model.employee_id == employee_id)
+        if agent_id:
+            c.append(model.agent_id == agent_id)
+        return c
+
+    items = []
+    if not want or want - {"file", "screenshot"}:
+        ec = _with_period(scope(Event), Event.occurred_at, frm, to)
+        if want - {"file", "screenshot"}:
+            ec.append(Event.type.in_(list(want - {"file", "screenshot"})))
+        for e in session.exec(select(Event).where(*ec).order_by(Event.occurred_at.desc()).limit(n)).all():
+            d = e.details if isinstance(e.details, dict) else {}
+            items.append({"kind": "event", "id": e.id, "at": e.occurred_at, "type": e.type, "app": e.app,
+                          "title": e.title, "text": (e.text or "")[:300] or None, "severity": e.severity,
+                          "details": {k: d[k] for k in ("action", "url", "duration_sec", "direction", "chat", "printer",
+                                                        "pages", "path", "from", "idle_sec", "locked_sec", "kind")
+                                      if k in d}})
+    if not want or "file" in want:
+        fc = _with_period(scope(CapturedFile), CapturedFile.occurred_at, frm, to)
+        for f in session.exec(select(CapturedFile).where(*fc).order_by(CapturedFile.occurred_at.desc()).limit(n)).all():
+            items.append({"kind": "file", "id": f.id, "at": f.occurred_at, "type": "file", "app": f.context_app,
+                          "title": f.filename, "text": f.context_title, "severity": f.severity,
+                          "details": {"channel": f.channel, "size": f.size, "path": f.source_path,
+                                      "extract": f.extract_method}})
+    if not want or "screenshot" in want:
+        sc = _with_period(scope(Screenshot), Screenshot.occurred_at, frm, to)
+        for s in session.exec(select(Screenshot).where(*sc).order_by(Screenshot.occurred_at.desc()).limit(n)).all():
+            items.append({"kind": "screenshot", "id": s.id, "at": s.occurred_at, "type": "screenshot", "app": s.app,
+                          "title": s.title, "text": None, "severity": "info", "url": sign_media(s.path), "details": {}})
+    items.sort(key=lambda x: x["at"], reverse=True)
+    return {"items": items[offset:offset + limit], "offset": offset, "limit": limit,
+            "has_more": len(items) > offset + limit}

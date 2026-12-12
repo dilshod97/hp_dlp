@@ -23,9 +23,16 @@ def _migrate() -> None:
     """create_all mavjud jadvalga ustun qo'shmaydi — yangi ustunlarni shu yerda qo'shamiz."""
     from sqlalchemy import inspect, text
     wanted = {
-        "capturedfile": {"content_text": "TEXT", "extract_method": "VARCHAR"},
+        "capturedfile": {"content_text": "TEXT", "extract_method": "VARCHAR", "employee_id": "INTEGER", "os_user": "VARCHAR"},
         "auditlog": {"ip": "VARCHAR"},
         "agentrelease": {"signature": "VARCHAR"},
+        "agent": {"last_os_user": "VARCHAR", "lock_screen": "BOOLEAN DEFAULT 0", "lock_isolate": "BOOLEAN DEFAULT 0",
+                  "lock_reason": "VARCHAR", "lock_by": "VARCHAR", "lock_at": "TIMESTAMP", "lock_seq": "INTEGER DEFAULT 0",
+                  "lock_code_hash": "VARCHAR", "lock_applied_at": "TIMESTAMP",
+                  "q_epoch": "VARCHAR", "q_last": "INTEGER DEFAULT 0"},
+        "event": {"employee_id": "INTEGER", "os_user": "VARCHAR"},
+        "detection": {"employee_id": "INTEGER"},
+        "screenshot": {"employee_id": "INTEGER"},
     }
     insp = inspect(engine)
     with engine.begin() as conn:
@@ -37,6 +44,33 @@ def _migrate() -> None:
                 if col not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
                     log.info("Migratsiya: %s.%s qo'shildi", table, col)
+            if "employee_id" in cols:
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_employee_id ON {table} (employee_id)"))
+    _backfill_employees()
+
+
+def _backfill_employees() -> None:
+    """Eski ma'lumot: har qurilma uchun xodim yaratib, yozuvlarni unga muhrlaydi (bir marta).
+
+    Avvalgi versiyada xodim = qurilma edi, shuning uchun eski yozuvlar o'sha qurilmaning nomidagi xodimga
+    beriladi. Keyingi o'tkazishlar faqat YANGI yozuvlarga ta'sir qiladi."""
+    from sqlalchemy import text
+    from .models import Agent, Assignment, Employee
+    with Session(engine) as session:
+        agents = session.exec(select(Agent)).all()
+        for a in agents:
+            if session.exec(select(Assignment).where(Assignment.agent_id == a.id)).first():
+                continue
+            emp = Employee(full_name=a.display_name or a.full_name or a.hostname, note="Migratsiya: qurilmadan")
+            session.add(emp)
+            session.flush()
+            session.add(Assignment(employee_id=emp.id, agent_id=a.id, os_user=None,
+                                   valid_from=a.created_at, created_by="system", reason="migratsiya"))
+            for t in ("event", "capturedfile", "detection", "screenshot"):
+                session.execute(text(f"UPDATE {t} SET employee_id = :e WHERE agent_id = :a AND employee_id IS NULL")
+                             .bindparams(e=emp.id, a=a.id))
+            log.info("Migratsiya: qurilma #%s -> xodim #%s (%s)", a.id, emp.id, emp.full_name)
+        session.commit()
 
 
 def _seed_policy() -> None:

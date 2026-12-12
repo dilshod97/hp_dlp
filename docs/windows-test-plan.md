@@ -23,6 +23,14 @@ API orqali ma'lumot kelganini tekshirib, natijani jadvalga yozaman.
 
 Tekshirish: Windows'da brauzerda `http://<Mac-IP>:8030/health` → `{"status":"ok"}`.
 
+### Mac'dagi Parallels VM bilan (tavsiya etilgan yo'l)
+1. Mac'da: `tests/vm/start-test-server.sh`. Server faqat Parallels tarmog'iga (odatda `10.211.55.2`) ochiladi:
+   backend `:8050`, VM uchun fayllar `:8051`, panel `http://localhost:5182`. Sirlar `~/.hp-dlp-vmtest/secrets.env` da.
+2. Windows VM ichida PowerShell: `iwr http://10.211.55.2:8051/setup.ps1 -UseBasicParsing | iex`.
+   Bu CI'da sinovdan o'tgan exe va `config.json`ni `%USERPROFILE%\HP-DLP-Test` ga qo'yib, agentni ishga tushiradi.
+3. VM farqlari: Windows 11 **ARM**, exe x64 emulyatsiyada ishlaydi, shuning uchun 4.3 dagi CPU/RAM raqamlari biroz yuqori chiqadi.
+   Oddiy exe avtomatik ishga tushmaydi, 1.3 uchun MSI kerak. Printer uchun "Microsoft Print to PDF" yetadi.
+
 ---
 
 ## 1. O'rnatish va ulanish

@@ -76,6 +76,75 @@ def idle_seconds() -> float:
     return 0.0
 
 
+def user_folders(names=("Desktop", "Documents", "Downloads", "Pictures", "Videos")) -> list[str]:
+    """Foydalanuvchi papkalarining HAQIQIY manzili (SHGetKnownFolderPath).
+
+    Korxonada papkalar ko'pincha boshqa joyga yo'naltirilgan bo'ladi (OneDrive, tarmoq diskidagi profil,
+    Parallels/VM umumiy papkalari) — `~/Desktop` emas. Ikkalasi ham (agar farq qilsa) qaytariladi.
+    """
+    import ctypes
+    import os
+    import uuid
+    ids = {"Desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641", "Documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7",
+           "Downloads": "374DE290-123F-4565-9164-39C4925E467B", "Pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB",
+           "Videos": "18989B1D-99B5-455B-841C-AB7C74E4DDFC"}
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("d1", ctypes.c_uint32), ("d2", ctypes.c_uint16), ("d3", ctypes.c_uint16), ("d4", ctypes.c_ubyte * 8)]
+
+    out: list[str] = []
+    home = os.path.expanduser("~")
+    for n in names:
+        cands = [os.path.join(home, n)]
+        try:
+            u = uuid.UUID(ids[n])
+            g = GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+            p = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(p)) == 0:
+                cands.insert(0, p.value)
+                ctypes.windll.ole32.CoTaskMemFree(p)
+        except Exception:  # noqa: BLE001
+            pass
+        for c in cands:
+            if c and os.path.isdir(c) and os.path.normcase(os.path.realpath(c)) not in {
+                    os.path.normcase(os.path.realpath(x)) for x in out}:
+                out.append(c)
+    return out
+
+
+def _is_remote(path: str) -> bool:
+    """Tarmoq/umumiy papka (UNC, yo'naltirilgan) — u yerda native kuzatuv ishonchsiz."""
+    import os
+    try:
+        real = os.path.realpath(path)
+    except OSError:
+        real = path
+    if real.startswith("\\\\"):
+        return True
+    try:
+        import win32file
+        return win32file.GetDriveType(os.path.splitdrive(real)[0] + "\\") == win32file.DRIVE_REMOTE
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def schedule_watch(path: str, handler, native, polling_holder: list) -> str:
+    """Papkani kuzatuvga qo'shadi: avval native (ReadDirectoryChangesW — tarmoq/SMB papkalarida ham ishlaydi,
+    darhol); bo'lmasa — polling (sekin: butun papka daraxtini qayta o'qiydi)."""
+    try:
+        native.schedule(handler, path, recursive=True)
+        return "native" + ("/tarmoq" if _is_remote(path) else "")
+    except Exception as e:  # noqa: BLE001
+        log.debug("native kuzatuv bo'lmadi %s: %s", path, e)
+    from watchdog.observers.polling import PollingObserver
+    if not polling_holder:
+        po = PollingObserver(timeout=5)
+        po.daemon = True
+        polling_holder.append(po)
+    polling_holder[0].schedule(handler, path, recursive=True)
+    return "polling"
+
+
 class WindowsActiveWindow(Collector):
     """Faol oynада sarflangan FAOL (ishlangan) vaqtни qaytaradi — idle (harakatsiz) vaqt hisobga olinmaydi."""
     name = "active_window"
@@ -116,17 +185,39 @@ class WindowsActiveWindow(Collector):
         }]
 
 
-class WindowsKeyboard(Collector):
-    """Terilgan matnni to'playdi va BUTUN GAP sifatida yuboradi.
+# Kirish/tasdiqlash maydonlari: SMS/login kodi, 2FA, PIN, karta CVV, Telegram'ga kirish telefoni.
+# Ular IsPassword emas, lekin yozib olinmasligi kerak (xodim akkauntiga kirish ma'lumoti).
+_SENSITIVE_FIELD = None
 
-    Matn quyidagi hollarда yuboriladi (bo'laklanmaydi):
-      - Enter bosilганда (chatда xabar yuborilди),
-      - yozishdан to'xtaganда (idle, ~5s),
-      - oyna/chat almashganда,
-      - buffer juda kattalashganда.
+
+def _sensitive_field(el) -> bool:
+    global _SENSITIVE_FIELD
+    if _SENSITIVE_FIELD is None:
+        import re
+        _SENSITIVE_FIELD = re.compile(
+            r"(sign-in-(code|password|phone)|auth-?code|otp|one[- ]?time|verification|verify|"
+            r"sms|2fa|two[- ]?(step|factor)|\bpin\b|cvv|cvc|security code|"
+            r"код|пароль|parol|tasdiqlash)", re.IGNORECASE)
+    try:
+        hay = " ".join(filter(None, [el.AutomationId, el.Name, el.ClassName]))
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(hay and _SENSITIVE_FIELD.search(hay))
+
+
+class WindowsKeyboard(Collector):
+    """Terilgan matnni to'playdi va BUTUN GAP sifatida yuboradi — HAR BIR OYNA/CHAT uchun alohida.
+
+    Har tugma bosilganda o'sha paytdagi faol oyna (dastur + sarlavha, Telegram'da sarlavha = chat)
+    aniqlanadi: Word'da yozib, Telegram'ga o'tib yozilsa — ikki alohida hodisa (Word / Telegram chati).
+    Matn quyidagi hollarda yuboriladi (bo'laklanmaydi):
+      - Enter bosilganda (chatda xabar yuborildi),
+      - yozishdan to'xtaganda (idle, ~5s),
+      - boshqa oyna/chatga o'tib yozilganda (oldingi bo'lak yakunlanadi),
+      - bo'lak juda kattalashganda.
     Backspace hisobga olinadi; boshqaruv belgilari (Ctrl+C/V) o'tkazib yuboriladi.
 
-    Maxfiylik: PAROL maydonlarida (UI Automation IsPassword) terilgan belgilar YOZILMAYDI —
+    Maxfiylik: PAROL va kirish-kod maydonlarida terilgan belgilar YOZILMAYDI —
     fon oqimi har 250 ms da fokusdagi maydonni tekshiradi.
     """
     name = "keyboard"
@@ -134,17 +225,62 @@ class WindowsKeyboard(Collector):
     def __init__(self, idle_sec: float = 5.0, max_chars: int = 500):
         self.idle_sec = idle_sec
         self.max_chars = max_chars
-        self._buf: list[str] = []
+        self._segs: list[dict] = []        # [{"ctx": (hwnd, title), "app", "title", "buf": [], "done": bool}]
         self._lock = threading.Lock()
         self._last_key = time.time()
-        self._flush_pending = False   # Enter bosildi -> yuborish kerak
-        self._ctx = None              # matn qaysi oyna/chatда yozilmoqda
-        self._in_password = False     # fokus parol maydonidami
+        self._flush_pending = False        # Enter / parol maydoni -> joriy bo'lak yakunlanadi
+        self._in_password = False
+        self._apps: dict[int, str] = {}    # hwnd -> dastur nomi (kesh, tugma ishlovchisi tez bo'lishi uchun)
         self._start_password_watch()
         self._start_listener()
 
+    # --- qaysi oynada yozilmoqda ---
+    def _context(self):
+        try:
+            import win32gui
+            import win32process
+            hwnd = win32gui.GetForegroundWindow()
+            title = win32gui.GetWindowText(hwnd) or ""
+            app = self._apps.get(hwnd)
+            if app is None:
+                try:
+                    import os
+                    import psutil
+                    _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                    # agentning o'z oynasi (bloklash ekrani — ochish kodi) yozilmaydi
+                    app = "__self__" if pid == os.getpid() else psutil.Process(pid).name()
+                except Exception:  # noqa: BLE001
+                    app = ""
+                if len(self._apps) > 500:
+                    self._apps.clear()
+                self._apps[hwnd] = app
+            return hwnd, title, app
+        except Exception:  # noqa: BLE001
+            return 0, "", ""
+
+    def _current_seg(self):
+        """Joriy oyna/chat uchun bo'lak (kerak bo'lsa yangisini ochadi). Lock ichida chaqiriladi.
+
+        Bo'lak kaliti — OYNA (hwnd). Sarlavha faqat messenjerlarda hisobga olinadi (sarlavha = chat nomi):
+        oddiy dasturlarda sarlavha yozish paytida o'zgaradi (Windows 11 Notepad sarlavhasida matnning o'zi,
+        Word'da "saqlanmagan" belgisi) — bu yangi bo'lak EMAS."""
+        hwnd, title, app = self._context()
+        messenger = any(p in (app or "").lower() for p in _TG_PROCS)
+        ctx = (hwnd, title) if messenger else (hwnd, None)
+        if self._segs and not self._segs[-1]["done"] and self._segs[-1]["ctx"] == ctx:
+            if not messenger and title:
+                self._segs[-1]["title"] = title      # oxirgi sarlavha (hujjat nomi saqlangandan keyin)
+            return self._segs[-1]
+        if self._segs and not self._segs[-1]["buf"]:
+            self._segs.pop()                       # bo'sh bo'lakni almashtiramiz
+        elif self._segs:
+            self._segs[-1]["done"] = True          # oyna almashdi -> oldingi bo'lak tayyor
+        seg = {"ctx": ctx, "app": app, "title": title, "buf": [], "done": False, "t": now_iso()}
+        self._segs.append(seg)
+        return seg
+
     def _start_password_watch(self):
-        """Fokusdagi element parol maydonimi — fon oqimida (UIA COM shu oqimda ishga tushiriladi)."""
+        """Fokusdagi element parol/kirish-kod maydonimi — fon oqimida (UIA COM shu oqimda ishga tushiriladi)."""
         def loop():
             try:
                 import uiautomation as auto
@@ -155,7 +291,8 @@ class WindowsKeyboard(Collector):
                     while True:
                         try:
                             el = auto.GetFocusedControl()
-                            pw = bool(el and el.GetPropertyValue(auto.PropertyId.IsPasswordProperty))
+                            pw = bool(el and (el.GetPropertyValue(auto.PropertyId.IsPasswordProperty)
+                                              or _sensitive_field(el)))
                         except Exception:  # noqa: BLE001
                             pw = False
                         if pw and not self._in_password:
@@ -167,6 +304,31 @@ class WindowsKeyboard(Collector):
                 log.warning("Parol maydoni kuzatuvi ishlamadi: %s", e)
         threading.Thread(target=loop, daemon=True, name="pw-watch").start()
 
+    def _handle_key(self, kind: str, char: str = ""):
+        """Bitta tugma: kind = char | enter | backspace. Parol maydonida hech narsa yozilmaydi."""
+        if self._in_password:
+            return
+        with self._lock:
+            self._last_key = time.time()
+            if self._context()[2] == "__self__":
+                return
+            if self._flush_pending:
+                if self._segs:
+                    self._segs[-1]["done"] = True
+                self._flush_pending = False   # bo'lak bo'lmasa ham tozalanadi (keyingi harfni ajratmasin)
+            if kind == "enter":
+                if self._segs:
+                    self._segs[-1]["done"] = True   # xabar yuborildi -> bo'lak tayyor
+                return
+            seg = self._current_seg()
+            if kind == "backspace":
+                if seg["buf"]:
+                    seg["buf"].pop()
+            else:
+                seg["buf"].append(char)
+            if len(seg["buf"]) >= self.max_chars:
+                seg["done"] = True
+
     def _start_listener(self):
         try:
             from pynput import keyboard
@@ -177,19 +339,14 @@ class WindowsKeyboard(Collector):
         def on_press(key):
             try:
                 from pynput import keyboard as kb
-                if self._in_password:
-                    return   # parol maydoni — hech narsa yozilmaydi
-                with self._lock:
-                    self._last_key = time.time()
-                    if key == kb.Key.space:
-                        self._buf.append(" ")
-                    elif key == kb.Key.enter:
-                        self._flush_pending = True   # xabar yuborildi -> flush
-                    elif key == kb.Key.backspace:
-                        if self._buf:
-                            self._buf.pop()
-                    elif hasattr(key, "char") and key.char is not None and key.char.isprintable():
-                        self._buf.append(key.char)
+                if key == kb.Key.enter:
+                    self._handle_key("enter")
+                elif key == kb.Key.space:
+                    self._handle_key("char", " ")
+                elif key == kb.Key.backspace:
+                    self._handle_key("backspace")
+                elif hasattr(key, "char") and key.char is not None and key.char.isprintable():
+                    self._handle_key("char", key.char)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -200,34 +357,24 @@ class WindowsKeyboard(Collector):
 
     def poll(self) -> list[dict]:
         now = time.time()
-        app, title = _foreground()
+        out = []
         with self._lock:
-            if not self._buf and not self._flush_pending:
-                self._ctx = None
-                return []
-            if self._ctx is None:
-                self._ctx = (app, title)   # matn shu oynaда boshlandi
-
-            context_changed = (app, title) != self._ctx
-            idle = (now - self._last_key) >= self.idle_sec
-            big = len(self._buf) >= self.max_chars
-
-            if not (self._flush_pending or context_changed or idle or big):
-                return []
-
-            text = "".join(self._buf).strip()
-            ctx_app, ctx_title = self._ctx
-            self._buf.clear()
-            self._flush_pending = False
-            self._ctx = None
-
-        if not text:
-            return []
-        return [{
-            "type": "keyboard", "severity": "info",
-            "app": ctx_app, "title": ctx_title, "text": text,
-            "occurred_at": now_iso(), "details": {},
-        }]
+            if self._flush_pending and self._segs:
+                self._segs[-1]["done"] = True
+                self._flush_pending = False
+            if self._segs and (now - self._last_key) >= self.idle_sec:
+                self._segs[-1]["done"] = True
+            ready = [s for s in self._segs if s["done"]]
+            self._segs = [s for s in self._segs if not s["done"]]
+        for s in ready:
+            text = "".join(s["buf"]).strip()
+            if text:
+                out.append({
+                    "type": "keyboard", "severity": "info",
+                    "app": s["app"], "title": s["title"], "text": text,
+                    "occurred_at": s["t"], "details": {},   # yozish BOSHLANGAN vaqt (tartib to'g'ri bo'lsin)
+                })
+        return out
 
 
 class WindowsUsb(Collector):
@@ -421,6 +568,9 @@ class WindowsClipboard(Collector):
         }]
 
 
+_TEMP_SUFFIXES = (".tmp", ".crdownload", ".partial", ".part", ".download")
+
+
 class WindowsFileMonitor(Collector):
     """Foydalanuvchi papkalarida (Desktop, Documents, Downloads) fayl o'zgarishini kuzatadi.
 
@@ -429,10 +579,13 @@ class WindowsFileMonitor(Collector):
     """
     name = "file_monitor"
     DEDUP_SEC = 30
+    RENAME_PAIR_SEC = 2.0
 
     def __init__(self):
         self._buf: list[dict] = []
         self._last: dict = {}
+        self._pending_del: dict = {}     # papka -> (o'chirilgan yo'l, vaqt)
+        self._handler_cls = None
         self._lock = threading.Lock()
         self._start()
 
@@ -445,11 +598,15 @@ class WindowsFileMonitor(Collector):
             log.error("watchdog yo'q — fayl monitoringi ishlamaydi: %s", e)
             return
 
-        buf, lock, last = self._buf, self._lock, self._last
+        buf, lock, last, pend = self._buf, self._lock, self._last, self._pending_del
         dedup = self.DEDUP_SEC
+        pair = self.RENAME_PAIR_SEC
 
         class Handler(FileSystemEventHandler):
-            def _add(self, action, path, uz, sev="info"):
+            def _add(self, action, path, uz, sev="info", extra=None):
+                name = os.path.basename(path)
+                if name.startswith("~$") or name.lower().endswith(_TEMP_SUFFIXES):
+                    return  # Office/brauzer vaqtinchalik fayllari — shovqin
                 key = (path, action)
                 now = time.time()
                 with lock:
@@ -458,14 +615,25 @@ class WindowsFileMonitor(Collector):
                     last[key] = now
                     buf.append({
                         "type": "file_monitor", "channel": "file", "severity": sev,
-                        "title": f"Fayl {uz}: {os.path.basename(path)}",
+                        "title": f"Fayl {uz}: {name}",
                         "occurred_at": now_iso(),
-                        "details": {"action": action, "path": path},
+                        "details": {"action": action, "path": path, **(extra or {})},
                     })
 
             def on_created(self, e):
-                if not e.is_directory:
-                    self._add("created", e.src_path, "yaratildi")
+                if e.is_directory:
+                    return
+                # Tarmoq/umumiy papkalarda nom o'zgartirish "o'chirildi + yaratildi" bo'lib keladi —
+                # shu papkada yaqinda o'chirilgan fayl bo'lsa, bu ko'chirish (nomini o'zgartirish)
+                d = os.path.dirname(e.src_path)
+                with lock:
+                    old = pend.pop(d, None)
+                if old and time.time() - old[1] <= pair:
+                    self._add("moved", e.src_path, "ko'chirildi", "warn", {"from": old[0]})
+                    return
+                if old:
+                    self._add("deleted", old[0], "o'chirildi", "warn")
+                self._add("created", e.src_path, "yaratildi")
 
             # on_modified ATAYLAB YO'Q: fon dasturlar (indeksatsiya, sinxronizatsiya,
             # antivirus) fayllarni doim "o'zgartiradi" -> shovqin va soxta hodisalar.
@@ -473,23 +641,40 @@ class WindowsFileMonitor(Collector):
 
             def on_deleted(self, e):
                 if not e.is_directory:
-                    self._add("deleted", e.src_path, "o'chirildi", "warn")
+                    # darhol yozmaymiz: ketidan "yaratildi" kelsa — bu nom o'zgartirish (poll'da yakunlanadi)
+                    with lock:
+                        prev = pend.get(os.path.dirname(e.src_path))
+                        pend[os.path.dirname(e.src_path)] = (e.src_path, time.time())
+                    if prev:
+                        self._add("deleted", prev[0], "o'chirildi", "warn")
 
             def on_moved(self, e):
                 if not e.is_directory:
-                    self._add("moved", e.dest_path, "ko'chirildi", "warn")
+                    self._add("moved", e.dest_path, "ko'chirildi", "warn", {"from": e.src_path})
 
-        home = os.path.expanduser("~")
+        self._handler_cls = Handler
+
         observer = Observer()
-        for sub in ("Desktop", "Documents", "Downloads"):
-            path = os.path.join(home, sub)
-            if os.path.isdir(path):
-                observer.schedule(Handler(), path, recursive=True)
+        polling: list = []
+        watched = []
+        for path in user_folders(("Desktop", "Documents", "Downloads")):
+            watched.append(f"{path} [{schedule_watch(path, Handler(), observer, polling)}]")
         observer.daemon = True
         observer.start()
-        log.info("Fayl monitoringi ishga tushdi (Desktop, Documents, Downloads)")
+        for po in polling:
+            po.start()
+        log.info("Fayl monitoringi ishga tushdi: %s", "; ".join(watched))
 
     def poll(self) -> list[dict]:
+        # Juftsiz qolgan o'chirishlar (ketidan "yaratildi" kelmagan) — haqiqiy o'chirish
+        now = time.time()
+        with self._lock:
+            stale = [d for d, (_, t) in self._pending_del.items() if now - t > self.RENAME_PAIR_SEC]
+            stale_paths = [self._pending_del.pop(d)[0] for d in stale]
+        if stale_paths and self._handler_cls:
+            h = self._handler_cls()
+            for path in stale_paths:
+                h._add("deleted", path, "o'chirildi", "warn")
         with self._lock:
             if not self._buf:
                 return []
@@ -551,7 +736,7 @@ def _browser_url() -> str:
         win = auto.ControlFromHandle(hwnd)
         if not win:
             return ""
-        edit = win.EditControl(searchDepth=6)    # manzil satri (sayoz qidiruv — tez)
+        edit = win.EditControl(searchDepth=12)   # manzil satri (Edge 2026: 9-qavat; Chrome ~6)
         if not edit.Exists(0.12, 0.03):
             return ""
         try:
@@ -561,10 +746,8 @@ def _browser_url() -> str:
         # Qidiruv matni (bo'sh yoki nuqtasiz bo'shliqли) — URL emas
         if not val or (" " in val and "." not in val):
             return ""
-        # Chrome manzil satri sxemани yashirishi mumkin — to'ldiramiz
-        schemes = ("http://", "https://", "ftp://", "file://", "about:", "chrome:", "edge:")
-        if not val.startswith(schemes) and "." in val.split("/")[0]:
-            val = "https://" + val
+        # Brauzer sxemani yashirsa (http:// — "Not secure"), uni TO'QIB CHIQARMAYMIZ: https deb yozish
+        # noto'g'ri dalil bo'lardi. Sxemasiz manzil o'z holicha saqlanadi.
         return val[:1000]
     except Exception as e:  # noqa: BLE001
         log.debug("URL o'qilmadi: %s", e)
@@ -663,59 +846,188 @@ def _telegram_texts(hwnd, limit: int = 60) -> list[str]:
     return out
 
 
+_TG_PROCS = ("telegram", "ayugram", "kotatogram", "64gram", "unigram")
+# Telegram'da YUBORILGAN fayllar: (ilova, chat, fayl nomi) — WindowsMessengerFiles diskdan topib yuboradi
+import collections as _collections
+_MESSENGER_SENT: "_collections.deque[tuple[str, str, str, float]]" = _collections.deque(maxlen=200)
+_TG_UI_NOISE = {
+    "block user", "add contact", "report spam", "forwarded from", "missed call", "video message",
+    "voice message", "red heart", "pinned message", "search this chat", "more options",
+    "return to chat list", "scroll to bottom", "write a message…", "write a message...", "message",
+}
+
+
 class WindowsTelegram(Collector):
-    """Telegram Desktop oynasидаги ko'rinган yozishmани (xabarlarни) o'qiydi — UIAutomation.
+    """Telegram yozishmalarini qayta tiklash (UI Automation).
 
-    MUHIM: Telegram boshqalarning xabarlarini o'qish uchun API BERMAYDI va Qt'да
-    chizilgani uchun bu BEST-EFFORT — haqiqiy Telegram Desktop'да sinab sozlash kerak.
-    Chiquvchi (yozilган) matn allaqachon klaviatura kollektorида bor; bu kollektor
-    asosan KIRUVCHI va ko'rinган yozishmани qo'shadi. Matn DLP skaniдан o'tadi —
-    maxfiy so'z/karta/pasport topilса backend avtomatik "Yuqori" darajага ko'taradi.
-
-    Shovqinни kamaytirish: faqat Telegram faol oynада bo'lганда, har ~6s, dedup bilан.
+    1) Telegram Air / web.telegram.org/a (Web A interfeysi) — TUZILMALI o'qish (`tg_weba`):
+       har xabar o'z ID'si bilan BIR MARTA yuboriladi; yo'nalish (kiruvchi/chiquvchi), yuboruvchi,
+       fayl nomi/hajmi, xabar vaqti (kun ajratgichi + soat) aniqlanadi; chatlar ro'yxati va
+       interfeys yozuvlari olinmaydi.
+    2) Telegram Desktop (Qt) — eski best-effort usul (ko'rinadigan matn), kuchli shovqin
+       filtri va (chat, matn) bo'yicha takrorlanmaslik.
+    Takrorlanmaslik kalitlari diskda saqlanadi — agent qayta ishga tushsa ham xabar qayta yuborilmaydi.
+    UI daraxtini kesib o'tish ALOHIDA OQIMDA (asosiy sikl bloklanmaydi).
     """
     name = "telegram"
-    SCAN_SEC = 10
-    MAX_SEEN = 800
+    SCAN_SEC = 3
+    MAX_SEEN = 20000
 
     def __init__(self):
         import collections
-        self._out = collections.deque(maxlen=500)   # tayyor hodisalar (poll shuni oladi)
+        import os
+        from core.config import _state_dir
+        self._out = collections.deque(maxlen=2000)
         self._lock = threading.Lock()
-        self._seen = collections.deque()            # dedup tartibi
-        self._seen_set: set[str] = set()
-        self._start()
+        self._seen_path = os.path.join(_state_dir(), ".tg_seen")
+        self._seen: "collections.OrderedDict[str, None]" = collections.OrderedDict()
+        self._dirty = False
+        self._last_save = 0.0
+        self._prev_view: tuple[str, set] = ("", set())   # oldingi skan: (chat, xabar ID'lari)
+        self._load_seen()
+        threading.Thread(target=self._loop, daemon=True, name="telegram").start()
 
-    def _start(self):
-        """UI daraxtни kesib o'tish — ALOHIDA OQIMДА (asosiy siklни bloklamaydi)."""
-        t = threading.Thread(target=self._loop, daemon=True)
-        t.start()
+    # --- takrorlanmaslik ---
+    def _load_seen(self):
+        try:
+            with open(self._seen_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    k = line.rstrip("\n")
+                    if k:
+                        self._seen[k] = None
+        except OSError:
+            pass
 
+    def _save_seen(self, force: bool = False):
+        if not self._dirty or (not force and time.time() - self._last_save < 10):
+            return
+        try:
+            tmp = self._seen_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write("\n".join(self._seen.keys()))
+            import os
+            os.replace(tmp, self._seen_path)
+            self._dirty = False
+            self._last_save = time.time()
+        except OSError as e:
+            log.debug("tg_seen saqlanmadi: %s", e)
+
+    def _is_new(self, key: str) -> bool:
+        if key in self._seen:
+            return False
+        self._seen[key] = None
+        if len(self._seen) > self.MAX_SEEN:
+            self._seen.popitem(last=False)
+        self._dirty = True
+        return True
+
+    @staticmethod
+    def _key(*parts: str) -> str:
+        import hashlib
+        return hashlib.sha1("\x1f".join(parts).encode("utf-8", "ignore")).hexdigest()[:20]
+
+    # --- skan ---
     def _loop(self):
-        while True:
-            try:
-                app, title = _foreground()
-                if "telegram" in app.lower():
-                    import win32gui
-                    hwnd = win32gui.GetForegroundWindow()
-                    chat = _re.sub(r"\s*[—\-]\s*Telegram\s*$", "", title or "").strip() or None
-                    for msg in _telegram_texts(hwnd):
-                        if msg in self._seen_set:
-                            continue
-                        self._seen.append(msg)
-                        self._seen_set.add(msg)
-                        if len(self._seen) > self.MAX_SEEN:
-                            old = self._seen.popleft()
-                            self._seen_set.discard(old)
-                        with self._lock:
-                            self._out.append({
-                                "type": "telegram", "channel": "telegram", "severity": "info",
-                                "app": app, "title": chat, "text": msg,
-                                "occurred_at": now_iso(), "details": {"chat": chat, "source": "uia"},
-                            })
-            except Exception as e:  # noqa: BLE001
-                log.debug("telegram skan xato: %s", e)
-            time.sleep(self.SCAN_SEC)
+        try:
+            import uiautomation as auto
+        except ImportError:
+            log.warning("uiautomation yo'q — Telegram o'qilmaydi")
+            return
+        with auto.UIAutomationInitializerInThread():
+            while True:
+                try:
+                    self._scan(auto)
+                except Exception as e:  # noqa: BLE001
+                    log.debug("telegram skan xato: %s", e)
+                self._save_seen()
+                time.sleep(self.SCAN_SEC)
+
+    def _scan(self, auto):
+        import win32gui
+        from .tg_weba import UiaNode, find_by_aid, parse_middle_column
+        app, title = _foreground()
+        low_app, low_title = app.lower(), (title or "").lower()
+        is_tg_app = any(p in low_app for p in _TG_PROCS)
+        is_tg_web = low_app in _BROWSERS and "telegram" in low_title
+        if not (is_tg_app or is_tg_web):
+            return
+        hwnd = win32gui.GetForegroundWindow()
+        root = auto.ControlFromHandle(hwnd)
+        if not root:
+            return
+        node = UiaNode(root)
+        middle = find_by_aid(node, "MiddleColumn")
+        if middle is not None:
+            chat, msgs = parse_middle_column(middle)
+            self._handle_view(app, (chat or title or "").strip(), msgs)
+            return
+        self._prev_view = ("", set())
+        if is_tg_web or find_by_aid(node, "RootWebArea") is not None:
+            return   # Web interfeys, lekin chat ochilmagan (login/ro'yxat) — hech narsa yozilmaydi
+        self._emit_qt(app, title, hwnd)
+
+    def _handle_view(self, app: str, chat: str, msgs):
+        """Chat almashayotganda (animatsiya ~0.3 s) sarlavha YANGI chatniki, xabarlar ro'yxati hali ESKI
+        chatniki bo'lishi mumkin. Xabar noto'g'ri chatga yozilmasligi uchun faqat KETMA-KET IKKI skanerda
+        bir xil chat nomi bilan ko'ringan xabarlar yuboriladi."""
+        ids = {m.msg_id for m in msgs}
+        prev_chat, prev_ids = self._prev_view
+        self._prev_view = (chat, ids)
+        if chat != prev_chat:
+            return
+        self._emit_weba(app, chat, [m for m in msgs if m.msg_id in prev_ids])
+
+    def _emit_weba(self, app: str, chat: str, msgs):
+        import datetime as dt
+        from .tg_weba import message_datetime
+        chat = (chat or "").strip() or "?"
+        new = []
+        for m in msgs:
+            if not self._is_new(self._key("weba", chat, m.msg_id)):
+                continue
+            local = message_datetime(m.day, m.time)
+            occurred = (local.astimezone(dt.timezone.utc).isoformat() if local else now_iso())
+            text = m.text or "; ".join(f["name"] for f in m.files)
+            details = {"chat": chat, "direction": m.direction, "msg_id": m.msg_id, "kind": m.kind,
+                       "source": "weba"}
+            if m.sender:
+                details["sender"] = m.sender
+            if m.forwarded_from:
+                details["forwarded_from"] = m.forwarded_from
+            if m.files:
+                details["files"] = m.files
+                # faqat YANGI yuborilgan fayl (chat tarixidagi eski fayllar diskdan qidirilmaydi)
+                fresh = local is None or abs((dt.datetime.now() - local).total_seconds()) < 3600
+                if m.direction == "out" and fresh:
+                    for f in m.files:
+                        _MESSENGER_SENT.append((app, chat, f["name"], time.time()))
+            if m.day:
+                details["day"] = m.day
+            if m.time:
+                details["time"] = m.time
+            new.append({"type": "telegram", "channel": "telegram", "severity": "info",
+                        "app": app, "title": chat, "text": text or f"[{m.kind}]",
+                        "occurred_at": occurred, "details": details})
+        if new:
+            with self._lock:
+                self._out.extend(new)
+
+    def _emit_qt(self, app: str, title: str, hwnd):
+        chat = _re.sub(r"\s*[—\-]\s*Telegram.*$", "", title or "", flags=_re.IGNORECASE).strip()
+        chat = _re.sub(r"^\(\d+\)\s*", "", chat) or "?"
+        new = []
+        for msg in _telegram_texts(hwnd):
+            norm = " ".join(msg.split()).lower()
+            if norm in _TG_UI_NOISE or len(norm) < 2 or chat.lower() == norm:
+                continue
+            if not self._is_new(self._key("qt", chat, norm)):
+                continue
+            new.append({"type": "telegram", "channel": "telegram", "severity": "info",
+                        "app": app, "title": chat, "text": msg, "occurred_at": now_iso(),
+                        "details": {"chat": chat, "source": "uia"}})
+        if new:
+            with self._lock:
+                self._out.extend(new)
 
     def poll(self) -> list[dict]:
         with self._lock:
@@ -724,6 +1036,108 @@ class WindowsTelegram(Collector):
             out = list(self._out)
             self._out.clear()
         return out
+
+
+class WindowsMessengerFiles(FileProvider):
+    """Telegram orqali YUBORILGAN faylning o'zini ushlaydi.
+
+    Fayl 📎 orqali yuborilganda u diskdan o'qiladi — Downloads/USB kuzatuvi buni ko'rmaydi.
+    Telegram kolektori chiquvchi fayl xabarini ko'rgach, fayl nomi bo'yicha diskdan qidiriladi:
+      1) Windows "Recent" (fayl tanlash oynasi orqali ochilgan fayllar yorliqlari),
+      2) foydalanuvchi papkalari (Desktop, Documents, Downloads, Pictures, Videos) — eng yangisi.
+    """
+    name = "messenger_files"
+    MAX_SIZE = 20 * 1024 * 1024
+    MAX_AGE_SEC = 600
+
+    def __init__(self):
+        import os
+        self._dirs = user_folders()
+        self._sent: dict[tuple, float] = {}   # (yo'l, hajm, mtime) -> vaqt: bir faylni qayta-qayta olmaslik
+        self._recent = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Recent")
+        self._pending: list[tuple[str, str, str, float, int]] = []   # (+ urinishlar soni)
+
+    def _from_recent(self, fname: str) -> str | None:
+        import os
+        stem = os.path.splitext(fname)[0]
+        for lnk_name in (fname + ".lnk", stem + ".lnk"):
+            lnk = os.path.join(self._recent, lnk_name)
+            if not os.path.exists(lnk):
+                continue
+            try:
+                import pythoncom
+                import win32com.client
+                pythoncom.CoInitialize()
+                target = win32com.client.Dispatch("WScript.Shell").CreateShortcut(lnk).TargetPath
+                if target and os.path.basename(target).lower() == fname.lower() and os.path.isfile(target):
+                    return target
+            except Exception as e:  # noqa: BLE001
+                log.debug("lnk o'qilmadi: %s", e)
+        return None
+
+    def _search(self, fname: str) -> str | None:
+        import os
+        best, best_m = None, 0.0
+        low = fname.lower()
+        for root_dir in self._dirs:
+            budget = 4000
+            for cur, dirs, files in os.walk(root_dir):
+                budget -= len(files) + 1
+                if budget <= 0 or cur.count(os.sep) - root_dir.count(os.sep) > 4:
+                    dirs[:] = []
+                for f in files:
+                    if f.lower() == low:
+                        p = os.path.join(cur, f)
+                        try:
+                            mt = os.path.getmtime(p)
+                        except OSError:
+                            continue
+                        if mt > best_m:
+                            best, best_m = p, mt
+        return best
+
+    def capture(self):
+        import mimetypes
+        import os
+        while _MESSENGER_SENT:
+            app, chat, fname, ts = _MESSENGER_SENT.popleft()
+            self._pending.append((app, chat, fname, ts, 0))
+        keep = []
+        result = None
+        for app, chat, fname, ts, tries in self._pending:
+            if result is not None or time.time() - ts > self.MAX_AGE_SEC:
+                if result is not None:
+                    keep.append((app, chat, fname, ts, tries))
+                continue
+            path = self._from_recent(fname) or self._search(fname)
+            if not path:
+                if tries < 5:
+                    keep.append((app, chat, fname, ts, tries + 1))
+                else:
+                    log.info("Yuborilgan fayl diskda topilmadi: %s", fname)
+                continue
+            try:
+                st = os.stat(path)
+                key = (path.lower(), st.st_size, int(st.st_mtime))
+                if time.time() - self._sent.get(key, 0) < 600:
+                    continue   # aynan shu fayl yaqinda olingan (chat tarixida bir necha marta ko'rindi)
+                self._sent[key] = time.time()
+                if os.path.getsize(path) > self.MAX_SIZE:
+                    log.info("Yuborilgan fayl juda katta, olinmadi: %s", path)
+                    continue
+                with open(path, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                keep.append((app, chat, fname, ts, tries + 1))
+                continue
+            result = {
+                "data": data, "filename": fname,
+                "mime": mimetypes.guess_type(fname)[0] or "application/octet-stream",
+                "channel": "telegram_out", "source_path": path,
+                "context_app": app, "context_title": chat,
+            }
+        self._pending = keep
+        return result
 
 
 class WindowsFiles(FileProvider):
@@ -789,17 +1203,18 @@ class WindowsFiles(FileProvider):
             return
 
         self._observer = Observer()
-        home = os.path.expanduser("~")
-        for sub in ("Downloads", "Desktop", "Documents", "Pictures", "Videos"):
-            path = os.path.join(home, sub)
-            if os.path.isdir(path):
-                try:
-                    self._observer.schedule(self._handler(), path, recursive=True)
-                except Exception:  # noqa: BLE001
-                    pass
+        polling: list = []
+        watched = []
+        for path in user_folders():
+            try:
+                watched.append(f"{path} [{schedule_watch(path, self._handler(), self._observer, polling)}]")
+            except Exception as e:  # noqa: BLE001
+                log.debug("kuzatuv qo'shilmadi %s: %s", path, e)
         self._observer.daemon = True
         self._observer.start()
-        log.info("Fayl ushlash ishga tushdi (papkalar + USB kuzatuvi)")
+        for po in polling:
+            po.start()
+        log.info("Fayl ushlash ishga tushdi (USB kuzatuvi ham): %s", "; ".join(watched))
 
         # USB disklarni dinamik kuzatish (yangi ulanganini ham)
         t = threading.Thread(target=self._watch_usb_loop, daemon=True)

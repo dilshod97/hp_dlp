@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import init_db
 from . import licensing
-from .routers import ingest, dashboard, auth_router, users, updates, messenger, media
+from .routers import ingest, dashboard, auth_router, users, updates, messenger, media, live, employees, control
 
 # Production'da zaif/standart sirlar bilan server ishga tushmaydi (import paytida — eng erta)
 settings.enforce()
@@ -36,6 +36,7 @@ app.add_middleware(
     allow_credentials=False,            # token Authorization sarlavhasida — cookie kerak emas
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+    expose_headers=["X-Frame-Seq", "X-Frame-Age", "X-Frame-Stale"],
 )
 
 
@@ -55,6 +56,11 @@ app.include_router(updates.router)
 app.include_router(ingest.router)
 app.include_router(dashboard.router)
 app.include_router(messenger.router)
+app.include_router(control.router)           # masofadan bloklash / tarmoqdan ajratish
+app.include_router(control.agent_router)
+app.include_router(employees.router)         # xodimlar, qurilmani o'tkazish
+app.include_router(live.agent_router)       # jonli kuzatuv: agent kadr yuboradi
+app.include_router(live.router)             # jonli kuzatuv: panel
 app.include_router(media.router)        # skrinshot/fayllar — faqat imzolangan havola orqali
 
 os.makedirs(settings.media_dir, exist_ok=True)

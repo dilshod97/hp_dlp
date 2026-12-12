@@ -12,6 +12,7 @@ class HelloIn(BaseModel):
     ip_address: Optional[str] = Field(default=None, max_length=64)
     os_name: Optional[str] = Field(default=None, max_length=128)
     agent_version: Optional[str] = Field(default=None, max_length=32)
+    os_user: Optional[str] = Field(default=None, max_length=128)    # Windows akkaunti "DOMEN\\login"
 
 
 class HelloOut(BaseModel):
@@ -53,12 +54,17 @@ class EventIn(BaseModel):
 
 class EventsBatchIn(BaseModel):
     agent_uid: str = Field(min_length=8, max_length=64)
+    os_user: Optional[str] = Field(default=None, max_length=128)
+    q_epoch: Optional[str] = Field(default=None, max_length=32)        # agent navbati davri
+    q_seqs: Optional[list[int]] = Field(default=None, max_length=5000)  # har hodisaning navbat raqami
     events: list[EventIn] = Field(max_length=5000)
 
 
 class EventOut(BaseModel):
     id: int
     agent_id: int
+    employee_id: Optional[int] = None
+    os_user: Optional[str] = None
     type: str
     channel: Optional[str]
     severity: str
@@ -89,6 +95,7 @@ class AgentUpdate(BaseModel):
 class FileOut(BaseModel):
     id: int
     agent_id: int
+    employee_id: Optional[int] = None
     filename: str
     url: str
     source_path: Optional[str] = None
@@ -107,6 +114,7 @@ class FileOut(BaseModel):
 class ScreenshotOut(BaseModel):
     id: int
     agent_id: int
+    employee_id: Optional[int] = None
     url: str
     app: Optional[str]
     title: Optional[str]
@@ -123,6 +131,13 @@ class AgentOut(BaseModel):
     ip_address: Optional[str]
     os_name: Optional[str]
     agent_version: Optional[str]
+    last_os_user: Optional[str] = None
+    lock_screen: bool = False
+    lock_isolate: bool = False
+    lock_reason: Optional[str] = None
+    lock_by: Optional[str] = None
+    lock_at: Optional[datetime] = None
+    lock_applied_at: Optional[datetime] = None
     last_seen: datetime
 
 
@@ -155,6 +170,7 @@ class OverviewOut(BaseModel):
 class DetectionOut(BaseModel):
     id: int
     agent_id: int
+    employee_id: Optional[int] = None
     source: str
     ref_id: Optional[int]
     kinds: str

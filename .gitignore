@@ -43,3 +43,7 @@ agent/*.log.*
 
 # Agent noyob ID (har kompyuterda o'ziniki)
 agent/.agent_uid
+agent/.running*
+agent/.tg_seen*
+agent/.lock.json*
+agent/queue/

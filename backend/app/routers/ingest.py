@@ -15,6 +15,7 @@ from ..schemas import HelloIn, HelloOut, EventsBatchIn
 from ..detection import scan_text
 from ..extract import extract_document
 from .. import licensing
+from ..employees import Resolver, norm_user
 
 
 async def _read_limited(upload: UploadFile, max_mb: int) -> bytes:
@@ -55,6 +56,31 @@ def _scan(session: Session, text: str) -> list[dict]:
 router = APIRouter(prefix="/api/v1/ingest", tags=["ingest"], dependencies=[Depends(require_agent_key)])
 
 
+def seq_gate(session: Session, agent: Agent, epoch: str | None, seq: int | None, emp: int | None) -> bool:
+    """Agent navbati raqami: True — yangi yozuv (saqlash), False — takror (allaqachon qabul qilingan).
+    Bo'shliq yoki navbat davri almashsa — ogohlantirish hodisasi (yozuvlar yo'qolgan / navbat o'chirilgan)."""
+    if not epoch or seq is None:
+        return True                                  # eski agent (raqamsiz)
+    now = utcnow()
+    if agent.q_epoch != epoch:
+        if agent.q_epoch:
+            session.add(Event(agent_id=agent.id, employee_id=emp, type="agent", severity="warn", app="hp-dlp-agent",
+                              title="Agent navbati qayta boshlandi — agent holat papkasi o'chirilgan bo'lishi mumkin",
+                              details={"action": "queue_reset", "old_epoch": agent.q_epoch, "old_last": agent.q_last},
+                              occurred_at=now))
+        agent.q_epoch, agent.q_last = epoch, 0
+    if seq <= (agent.q_last or 0):
+        return False
+    if seq > (agent.q_last or 0) + 1:
+        missing = seq - (agent.q_last or 0) - 1
+        session.add(Event(agent_id=agent.id, employee_id=emp, type="agent", severity="warn", app="hp-dlp-agent",
+                          title=f"Agent navbatidan {missing} ta yozuv yetib kelmadi (o'chirilgan yoki yo'qolgan)",
+                          details={"action": "queue_gap", "from": (agent.q_last or 0) + 1, "to": seq - 1},
+                          occurred_at=now))
+    agent.q_last = seq
+    return True
+
+
 def _get_or_create_agent(session: Session, agent_uid: str, **fields) -> Agent:
     agent = session.exec(select(Agent).where(Agent.agent_uid == agent_uid)).first()
     if agent is None:
@@ -85,8 +111,10 @@ def hello(payload: HelloIn, session: Session = Depends(get_session)):
         session, payload.agent_uid,
         hostname=payload.hostname, full_name=payload.full_name,
         ip_address=payload.ip_address, os_name=payload.os_name,
-        agent_version=payload.agent_version,
+        agent_version=payload.agent_version, last_os_user=norm_user(payload.os_user),
     )
+    Resolver(session, agent)(payload.os_user)   # yangi qurilma/akkaunt bo'lsa — xodim darhol paydo bo'ladi
+    session.commit()
     return HelloOut(agent_id=agent.id)
 
 
@@ -99,7 +127,15 @@ def ingest_events(payload: EventsBatchIn, session: Session = Depends(get_session
 
     count, alerts = 0, 0
     now = utcnow()
-    for ev in payload.events:
+    who = Resolver(session, agent)
+    # os_user bermagan manba (SYSTEM guard: chop etish jurnali) — qurilmadagi oxirgi akkaunt
+    os_user = norm_user(payload.os_user) or agent.last_os_user
+    seqs = payload.q_seqs if payload.q_seqs and len(payload.q_seqs) == len(payload.events) else None
+    dup = 0
+    for i, ev in enumerate(payload.events):
+        if seqs and not seq_gate(session, agent, payload.q_epoch, seqs[i], who(os_user)):
+            dup += 1
+            continue
         # Agent soati kelajakni ko'rsatsa — server vaqti (soxta "kelajak" dalilga qarshi)
         when = ev.occurred_at or now
         if when.tzinfo is None:
@@ -112,9 +148,10 @@ def ingest_events(payload: EventsBatchIn, session: Session = Depends(get_session
         if matches:
             severity = "crit"
             details["dlp"] = matches
+        emp = who(os_user, when)
         row = Event(
-            agent_id=agent.id, type=ev.type, channel=ev.channel, severity=severity,
-            app=ev.app, title=ev.title, text=ev.text, details=details,
+            agent_id=agent.id, employee_id=emp, os_user=os_user, type=ev.type, channel=ev.channel,
+            severity=severity, app=ev.app, title=ev.title, text=ev.text, details=details,
             occurred_at=when,
         )
         session.add(row)
@@ -122,7 +159,7 @@ def ingest_events(payload: EventsBatchIn, session: Session = Depends(get_session
         if matches:
             session.flush()  # row.id olish uchun
             session.add(Detection(
-                agent_id=agent.id, source="event", ref_id=row.id,
+                agent_id=agent.id, employee_id=emp, source="event", ref_id=row.id,
                 kinds=",".join(sorted({m["kind"] for m in matches})),
                 snippet="; ".join(m["sample"] for m in matches)[:200],
             ))
@@ -130,7 +167,7 @@ def ingest_events(payload: EventsBatchIn, session: Session = Depends(get_session
     agent.last_seen = utcnow()
     session.add(agent)
     session.commit()
-    return {"accepted": count, "alerts": alerts}
+    return {"accepted": count, "alerts": alerts, "duplicates": dup}
 
 
 @router.post("/screenshot")
@@ -138,6 +175,9 @@ async def ingest_screenshot(
     agent_uid: str = Form(...),
     app: str = Form(default=""),
     title: str = Form(default=""),
+    os_user: str = Form(default="", max_length=128),
+    q_epoch: str = Form(default="", max_length=32),
+    q_seq: int | None = Form(default=None),
     file: UploadFile = File(...),
     session: Session = Depends(get_session),
 ):
@@ -145,6 +185,9 @@ async def ingest_screenshot(
     agent = session.exec(select(Agent).where(Agent.agent_uid == agent_uid)).first()
     if agent is None:
         raise HTTPException(status_code=404, detail="Avval /hello orqali ro'yxatdan o'ting")
+    if not seq_gate(session, agent, q_epoch or None, q_seq, Resolver(session, agent)(os_user or agent.last_os_user)):
+        session.commit()
+        return {"duplicate": True}
 
     os.makedirs(settings.media_dir, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -154,7 +197,8 @@ async def ingest_screenshot(
     with open(dest, "wb") as out:
         out.write(data)
 
-    session.add(Screenshot(agent_id=agent.id, path=safe, app=app or None, title=title or None))
+    session.add(Screenshot(agent_id=agent.id, employee_id=Resolver(session, agent)(os_user or agent.last_os_user),
+                           path=safe, app=app or None, title=title or None))
     agent.last_seen = utcnow()
     session.add(agent)
     session.commit()
@@ -171,6 +215,9 @@ async def ingest_file(
     source_url: str = Form(default=""),
     context_app: str = Form(default=""),
     context_title: str = Form(default=""),
+    os_user: str = Form(default="", max_length=128),
+    q_epoch: str = Form(default="", max_length=32),
+    q_seq: int | None = Form(default=None),
     file: UploadFile = File(...),
     session: Session = Depends(get_session),
 ):
@@ -178,6 +225,10 @@ async def ingest_file(
     agent = session.exec(select(Agent).where(Agent.agent_uid == agent_uid)).first()
     if agent is None:
         raise HTTPException(status_code=404, detail="Avval /hello orqali ro'yxatdan o'ting")
+    if not seq_gate(session, agent, q_epoch or None, q_seq,
+                    Resolver(session, agent)(norm_user(os_user) or agent.last_os_user)):
+        session.commit()
+        return {"duplicate": True}
 
     files_dir = os.path.join(settings.media_dir, "files")
     os.makedirs(files_dir, exist_ok=True)
@@ -197,8 +248,10 @@ async def ingest_file(
     if matches:
         severity = "crit"
 
+    user = norm_user(os_user) or agent.last_os_user
+    emp = Resolver(session, agent)(user)
     cf = CapturedFile(
-        agent_id=agent.id, filename=base, path=f"files/{safe_name}",
+        agent_id=agent.id, employee_id=emp, os_user=user, filename=base, path=f"files/{safe_name}",
         source_path=source_path or None, source_url=source_url or None,
         context_app=context_app or None, context_title=context_title or None,
         size=len(content), mime=file.content_type, channel=channel or None, severity=severity,
@@ -213,7 +266,7 @@ async def ingest_file(
         elif method and method != "text":
             snippet = f"[{method.upper()}] {snippet}"
         session.add(Detection(
-            agent_id=agent.id, source="file", ref_id=cf.id,
+            agent_id=agent.id, employee_id=emp, source="file", ref_id=cf.id,
             kinds=",".join(sorted({m["kind"] for m in matches})),
             snippet=snippet,
         ))

@@ -18,13 +18,14 @@ IS_WINDOWS = platform.system() == "Windows"
 # Qo'llab-quvvatlanadigan kolektor nomlari.
 _COLLECTOR_NAMES = [
     "active_window", "keyboard", "usb", "printer", "software",
-    "clipboard", "file_monitor", "web", "telegram", "email",
+    "clipboard", "file_monitor", "web", "telegram", "email", "process", "session",
 ]
 
 
 def _make(name: str) -> Collector | None:
     if IS_WINDOWS:
         from . import windows as w
+        from . import activity as a
         mapping = {
             "active_window": w.WindowsActiveWindow,
             "keyboard": w.WindowsKeyboard,
@@ -34,7 +35,9 @@ def _make(name: str) -> Collector | None:
             "clipboard": w.WindowsClipboard,
             "file_monitor": w.WindowsFileMonitor,
             "web": w.WindowsWeb,
-            "telegram": w.WindowsTelegram,   # Desktop, UIAutomation (best-effort)
+            "telegram": w.WindowsTelegram,   # Telegram Air/Web A (tuzilmali) + Desktop (best-effort)
+            "process": a.ProcessActivity,    # dastur ishga tushirildi / yopildi
+            "session": a.SessionActivity,    # qulflandi / ochildi, faolsiz davrlar
             # email — xodimlar webmail (Chrome) ishlatadi, veb nazorati qamrab oladi
         }
     else:
@@ -70,9 +73,11 @@ def build_collectors(enabled: list[str]) -> tuple[list[Collector], ScreenshotPro
     file_providers: list[FileProvider] = []
     if "files" in enabled:
         if IS_WINDOWS:
-            from .windows import WindowsFiles, WindowsClipboardFiles
+            from .windows import WindowsFiles, WindowsClipboardFiles, WindowsMessengerFiles
             file_providers.append(WindowsFiles())
             file_providers.append(WindowsClipboardFiles())
+            if "telegram" in enabled:
+                file_providers.append(WindowsMessengerFiles())   # Telegram'da yuborilgan fayllar
         else:
             from .mock import MockFiles, MockClipboardFiles
             file_providers.append(MockFiles())
