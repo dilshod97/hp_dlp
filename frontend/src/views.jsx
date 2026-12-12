@@ -175,7 +175,7 @@ export function Agents({ role }) {
       <Panel title={t("Agentlar")} sub={t("{n} ta", { n: total })} right={<SearchBox value={q} onChange={setQ} placeholder={t("Ism, kompyuter, IP...")} />}>
         <div className="tbl-wrap">
           <table>
-            <thead><tr><th>{t("Hozirgi xodim")}</th><th>{t("Kompyuter")}</th><th>{t("IP")}</th><th>{t("OT")}</th><th>{t("Versiya")}</th><th>{t("Faollik")}</th><th>{t("Holat")}</th>{canEdit && <th></th>}</tr></thead>
+            <thead><tr><th>{t("Hozirgi xodim")}</th><th>{t("Kompyuter")}</th><th>{t("IP")}</th><th>{t("OT")}</th><th>{t("Qurilma")}</th><th>{t("Versiya")}</th><th>{t("Faollik")}</th><th>{t("Holat")}</th>{canEdit && <th></th>}</tr></thead>
             <tbody>
               {list.map((a) => (
                 <tr key={a.id} className={a.active ? "" : "row-off"}>
@@ -188,6 +188,7 @@ export function Agents({ role }) {
                   <td className="mono">{a.hostname}</td>
                   <td className="mono">{a.ip_address || "—"}</td>
                   <td>{a.os_name || "—"}</td>
+                  <td><DeviceInfo s={a.sysinfo} /></td>
                   <td className="mono">{a.agent_version || "—"}</td>
                   <td>{timeAgo(a.last_seen)}</td>
                   <td>{(a.lock_screen || a.lock_isolate)
@@ -203,7 +204,7 @@ export function Agents({ role }) {
                     <button className="mini" onClick={() => setEditing(a)}>{t("Tahrirlash")}</button></td>}
                 </tr>
               ))}
-              {list.length === 0 && <tr><td colSpan="7"><Empty>{t("Topilmadi")}</Empty></td></tr>}
+              {list.length === 0 && <tr><td colSpan="9"><Empty>{t("Topilmadi")}</Empty></td></tr>}
             </tbody>
           </table>
         </div>
@@ -214,6 +215,29 @@ export function Agents({ role }) {
       {moving && <TransferDialog agent={moving} current={holders(moving)} employees={employees}
         onClose={() => setMoving(null)} onDone={() => { setMoving(null); reload(); reloadEmployees(); }} />}
     </>
+  );
+}
+
+// Qurilma ma'lumotlari (agent 0.6.4+): qisqa ko'rinish, to'liq — ustiga olib borilganda
+function DeviceInfo({ s }) {
+  if (!s) return <span className="muted small" title={t("Agent 0.6.4 va undan yangi versiyalar yuboradi")}>—</span>;
+  const cpu = (s.cpu || "").replace(/\(R\)|\(TM\)|CPU|@.*$/gi, "").replace(/\s+/g, " ").trim();
+  const full = [
+    s.vendor || s.model ? `${s.vendor || ""} ${s.model || ""}`.trim() : null,
+    s.serial ? `${t("Seriya")}: ${s.serial}` : null,
+    s.cpu ? `${t("Protsessor")}: ${s.cpu}${s.cores ? ` (${s.cores} ${t("yadro")})` : ""}` : null,
+    s.ram_gb ? `${t("Xotira")}: ${s.ram_gb} GB` : null,
+    s.disk_total_gb ? `${t("Disk")}: ${s.disk_free_gb} / ${s.disk_total_gb} GB ${t("bo'sh")}` : null,
+    s.os || null,
+    s.uptime_h != null ? `${t("Ishlab turibdi")}: ${s.uptime_h} ${t("soat")}` : null,
+    s.ips?.length ? `IP: ${s.ips.join(", ")}` : null,
+  ].filter(Boolean).join("\n");
+  const low = s.disk_total_gb && s.disk_free_gb / s.disk_total_gb < 0.1;
+  return (
+    <div className="devinfo" title={full}>
+      <div>{cpu || s.arch || "—"}{s.cores ? ` · ${s.cores} ${t("yadro")}` : ""}{s.ram_gb ? ` · ${s.ram_gb} GB` : ""}</div>
+      {s.disk_total_gb ? <div className={`sub ${low ? "warn-text" : ""}`}>{t("Disk")}: {s.disk_free_gb}/{s.disk_total_gb} GB {t("bo'sh")}</div> : null}
+    </div>
   );
 }
 
@@ -1301,7 +1325,7 @@ export function AgentUpdates() {
     try {
       await api.uploadRelease(version, notes, file, sig);
       setVersion(""); setNotes(""); setFile(null); setSig("");
-      setMsg(t("Yuklandi ✓ — agentlar 1 soat ichida avtomatik yangilanadi"));
+      setMsg(t("Yuklandi ✓ — onlayn agentlar 1–2 daqiqada avtomatik yangilanadi"));
       load();
     } catch (e) {
       setMsg(e.detail ? t(e.detail) : t("Xatolik"));

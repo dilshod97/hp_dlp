@@ -22,6 +22,7 @@ class Agent(SQLModel, table=True):
     ip_address: Optional[str] = None
     os_name: Optional[str] = None
     last_os_user: Optional[str] = None                # oxirgi kirgan Windows akkaunti
+    sysinfo: Optional[dict] = Field(default=None, sa_column=Column(JSON))   # qurilma ma'lumotlari (agent 0.6.4+)
     # Masofadan bloklash (admin paneldan): ekran va/yoki tarmoqdan ajratish
     lock_screen: bool = False
     lock_isolate: bool = False

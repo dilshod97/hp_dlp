@@ -410,3 +410,7 @@ td.nowrap{white-space:nowrap}
 @media (max-width:700px){.tl-row{grid-template-columns:44px 20px 1fr}.tl-row .tl-type,.tl-row .chip{display:none}}
 
 .bub.note{align-self:center;background:var(--surface-2);border-style:dashed}
+
+.devinfo{font-size:12px;max-width:240px}
+.devinfo .sub{font-size:11px}
+.warn-text{color:var(--warn);font-weight:600}

@@ -13,6 +13,25 @@ class HelloIn(BaseModel):
     os_name: Optional[str] = Field(default=None, max_length=128)
     agent_version: Optional[str] = Field(default=None, max_length=32)
     os_user: Optional[str] = Field(default=None, max_length=128)    # Windows akkaunti "DOMEN\\login"
+    sysinfo: Optional[dict] = None                                  # qurilma ma'lumotlari (cheklangan kalitlar)
+
+    @field_validator("sysinfo")
+    @classmethod
+    def _clip_sysinfo(cls, v):
+        if not isinstance(v, dict):
+            return None
+        allowed = {"cpu", "arch", "cores", "ram_gb", "os", "vendor", "model", "serial", "disk_total_gb",
+                   "disk_free_gb", "uptime_h", "ips"}
+        out = {}
+        for k in allowed & set(v):
+            x = v[k]
+            if isinstance(x, str):
+                out[k] = x[:200]
+            elif isinstance(x, (int, float)) and not isinstance(x, bool):
+                out[k] = x
+            elif k == "ips" and isinstance(x, list):
+                out[k] = [str(i)[:45] for i in x[:8]]
+        return out or None
 
 
 class HelloOut(BaseModel):
@@ -20,6 +39,7 @@ class HelloOut(BaseModel):
     # Keyinchalik: agentga yuboriladigan sozlama/siyosat shu yerda qaytadi.
     screenshot_interval_sec: int = 60
     dedupe_sec: int = 300            # agent: o'zgarmagan ekranni shu oraliqda bir marta yuboradi
+    latest_version: Optional[str] = None   # serverdagi eng yangi agent relizi — agent darhol yangilanadi
     enabled_collectors: list[str] = ["active_window", "keyboard", "usb", "printer", "software", "screenshot"]
 
 
@@ -133,6 +153,7 @@ class AgentOut(BaseModel):
     os_name: Optional[str]
     agent_version: Optional[str]
     last_os_user: Optional[str] = None
+    sysinfo: Optional[dict] = None
     lock_screen: bool = False
     lock_isolate: bool = False
     lock_reason: Optional[str] = None

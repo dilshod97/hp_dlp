@@ -21,15 +21,24 @@ log = logging.getLogger("agent.guard")
 _MUTEX = None
 
 
-def single_instance(name: str = "Local\\HP-DLP-Agent") -> bool:
-    """True — bu yagona nusxa. Windows bo'lmasa doim True."""
+def single_instance(name: str = "Local\\HP-DLP-Agent", wait_sec: float = 0) -> bool:
+    """True — bu yagona nusxa. wait_sec — eski nusxa yopilishini kutish (yangilanishdan keyin). Windows bo'lmasa True."""
     global _MUTEX
     if sys.platform != "win32":
         return True
     try:
         import ctypes
-        _MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, name)
-        return ctypes.windll.kernel32.GetLastError() != 183   # ERROR_ALREADY_EXISTS
+        k32 = ctypes.windll.kernel32
+        deadline = time.time() + wait_sec
+        while True:
+            _MUTEX = k32.CreateMutexW(None, False, name)
+            if k32.GetLastError() != 183:            # ERROR_ALREADY_EXISTS emas
+                return True
+            k32.CloseHandle(_MUTEX)
+            _MUTEX = None
+            if time.time() >= deadline:
+                return False
+            time.sleep(0.5)
     except Exception:  # noqa: BLE001
         return True
 

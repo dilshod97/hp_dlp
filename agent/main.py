@@ -40,7 +40,8 @@ log = logging.getLogger("agent")
 
 def main() -> None:
     from core.guard import RunMarker, single_instance
-    if not single_instance():
+    import sys
+    if not single_instance(wait_sec=30 if "--after-update" in sys.argv else 0):
         log.info("Agent allaqachon ishlayapti — ikkinchi nusxa yopiladi")
         return
     cfg = load_config()
@@ -156,11 +157,17 @@ def main() -> None:
                         )
                 last_file = now
 
-            # 3) Vaqti-vaqti bilan "men tirikman" (har 60s)
+            # 3) Vaqti-vaqti bilan "men tirikman" (har 60s). Server yangi versiya borligini aytsa — darhol yangilanish
             if now - last_hello >= 60:
                 client.hello(cfg.hostname, cfg.full_name, os_name,
                             ip_address=cfg.ip_address or None, agent_version=VERSION)
                 last_hello = now
+                latest = client.policy.get("latest_version") or ""
+                if registered and latest and updater._ver_tuple(latest) > updater._ver_tuple(VERSION):
+                    last_update_check = now
+                    if updater.check_and_update(client, VERSION):
+                        marker.clear()
+                        return  # qayta ishga tushmoqda
 
             # 4) Yangilanishni tekshirish (har 1 soat)
             if registered and now - last_update_check >= 3600:

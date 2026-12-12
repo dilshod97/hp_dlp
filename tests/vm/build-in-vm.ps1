@@ -35,7 +35,10 @@ $vpy = "$Out\venv\Scripts\python.exe"
 & $vpy -m pip install -q -r requirements.txt -r requirements-windows.txt pyinstaller
 if ($LASTEXITCODE -ne 0) { throw "pip install xato" }
 
-# 4. Exe — .github/workflows/ci.yml dagi bilan aynan bir xil bayroqlar
+# 4. Exe — .github/workflows/ci.yml dagi bilan aynan bir xil bayroqlar.
+#    release_pubkey.txt bo'lsa (vendor reliz kaliti, ochiq qismi) — exe ichiga joylanadi: avtomatik yangilanish yoqiladi
+$extra = @()
+if (Test-Path "release_pubkey.txt") { $extra += @("--add-data", "release_pubkey.txt;."); Write-Host "Reliz ochiq kaliti joylanadi" }
 & $vpy -m PyInstaller --onefile --name hp-dlp-agent --noconsole `
   --hidden-import win32timezone `
   --collect-submodules pynput `
@@ -43,6 +46,7 @@ if ($LASTEXITCODE -ne 0) { throw "pip install xato" }
   --collect-submodules uiautomation `
   --collect-all comtypes `
   --add-data "config.example.json;." `
+  @extra `
   main.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller xato" }
 Copy-Item "$Out\agent\dist\hp-dlp-agent.exe" "$Out\hp-dlp-agent.exe" -Force

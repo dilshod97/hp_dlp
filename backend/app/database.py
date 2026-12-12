@@ -28,7 +28,7 @@ def _migrate() -> None:
         "auditlog": {"ip": "VARCHAR"},
         "agentrelease": {"signature": "VARCHAR"},
         "policy": {"dedupe_minutes": "INTEGER DEFAULT 5"},
-        "agent": {"last_os_user": "VARCHAR", "lock_screen": "BOOLEAN DEFAULT 0", "lock_isolate": "BOOLEAN DEFAULT 0",
+        "agent": {"last_os_user": "VARCHAR", "sysinfo": "JSON", "lock_screen": "BOOLEAN DEFAULT 0", "lock_isolate": "BOOLEAN DEFAULT 0",
                   "lock_reason": "VARCHAR", "lock_by": "VARCHAR", "lock_at": "TIMESTAMP", "lock_seq": "INTEGER DEFAULT 0",
                   "lock_code_hash": "VARCHAR", "lock_applied_at": "TIMESTAMP",
                   "q_epoch": "VARCHAR", "q_last": "INTEGER DEFAULT 0"},

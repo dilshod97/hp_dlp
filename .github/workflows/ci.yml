@@ -37,7 +37,9 @@ jobs:
         run: python -m pytest -v tests
 
       - name: pytest (agent mantiqi — Telegram parser, klaviatura, himoya)
-        run: python -m pytest -v agent/tests
+        run: |
+          pip install -r agent/requirements.txt
+          python -m pytest -v agent/tests
 
       - name: Kutubxonalar zaifligi (pip-audit)
         continue-on-error: true

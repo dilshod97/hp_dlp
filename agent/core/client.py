@@ -24,6 +24,14 @@ def current_os_user() -> str:
     return f"{dom}\\{user}" if dom and user else user
 
 
+def _sysinfo() -> dict | None:
+    try:
+        from collectors.sysinfo import collect
+        return collect()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class ServerClient:
     def __init__(self, server_url: str, api_key: str, agent_uid: str, state_dir: str | None = None):
         self.base = server_url
@@ -49,6 +57,7 @@ class ServerClient:
                     "agent_uid": self.agent_uid, "hostname": hostname,
                     "full_name": full_name, "os_name": os_name, "ip_address": ip_address,
                     "agent_version": agent_version, "os_user": self.os_user,
+                    "sysinfo": _sysinfo(),
                 },
                 timeout=10,
             )

@@ -55,6 +55,12 @@ fi
 rm -f "$DIST/agent-src.zip"
 (cd "$ROOT/agent" && zip -qr "$DIST/agent-src.zip" . -x '*.log' '*.log.*' '.agent_uid' '*__pycache__*' 'tests/*' '.tg_seen*' 'config.json' '.venv/*' 'dist/*' 'build/*' '*.spec' '.running*' '.lock.json*' 'queue/*')
 cp "$ROOT/tests/vm/build-in-vm.ps1" "$DIST/"
+# Sinov vendor reliz kaliti (bo'lsa): ochiq qismi exe ichiga joylanadi, server reliz imzosini tekshiradi
+if [ -f "$STATE/vendor_keys/public.b64" ]; then
+  cp "$STATE/vendor_keys/public.b64" "$STATE/release_pubkey.txt"
+  (cd "$STATE" && zip -qj "$DIST/agent-src.zip" release_pubkey.txt)
+  export RELEASE_PUBKEY="$(cat "$STATE/vendor_keys/public.b64")"
+fi
 
 cat > "$DIST/config.json" <<EOF
 {
@@ -74,18 +80,19 @@ cat > "$DIST/setup.ps1" <<EOF
 \$ErrorActionPreference = 'Stop'
 \$d = "\$env:USERPROFILE\\HP-DLP-Test"
 New-Item -ItemType Directory -Force \$d | Out-Null
-Get-Process hp-dlp-agent -ErrorAction SilentlyContinue | Stop-Process -Force
+# faqat shu papkadagi agent (SYSTEM guard'ni oddiy foydalanuvchi to'xtata olmaydi — skript yiqilmasin)
+Get-Process hp-dlp-agent -ErrorAction SilentlyContinue | ? { \$_.Path -like "\$d*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 # Jarayon o'chgach Windows exe faylini bir zum band ushlab turadi — qayta urinamiz
-foreach (\$i in 1..10) {
-  try {
-    if (Test-Path C:\\HPBuild\\hp-dlp-agent.exe) {   # VM ichida qurilgan (build-in-vm.ps1)
-      Copy-Item C:\\HPBuild\\hp-dlp-agent.exe "\$d\\hp-dlp-agent.exe" -Force
-    } else {
-      Invoke-WebRequest http://$IP:8051/hp-dlp-agent.exe -OutFile "\$d\\hp-dlp-agent.exe" -UseBasicParsing
-    }
-    break
-  } catch { Start-Sleep 1 }
+# Himoya vazifasi agentni darhol qayta yoqib exe'ni qulflashi mumkin — avtoyangilagich kabi: ishlab turgan exe
+# nomini o'zgartirib (Windows bunga ruxsat beradi), yangisini joyiga qo'yamiz
+\$exe = "\$d\\hp-dlp-agent.exe"
+if (Test-Path \$exe) { Remove-Item "\$exe.old-*" -Force -EA SilentlyContinue; Rename-Item \$exe ("hp-dlp-agent.exe.old-" + (Get-Date -Format HHmmss)) -EA SilentlyContinue }
+if (Test-Path C:\\HPBuild\\hp-dlp-agent.exe) {   # VM ichida qurilgan (build-in-vm.ps1)
+  Copy-Item C:\\HPBuild\\hp-dlp-agent.exe \$exe -Force
+} else {
+  Invoke-WebRequest http://$IP:8051/hp-dlp-agent.exe -OutFile \$exe -UseBasicParsing
 }
+Get-Process hp-dlp-agent -ErrorAction SilentlyContinue | ? { \$_.Path -like "\$d*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 Invoke-WebRequest http://$IP:8051/config.json      -OutFile "\$d\\config.json"      -UseBasicParsing
 Start-Process "\$d\\hp-dlp-agent.exe" -WorkingDirectory \$d
 Start-Sleep 5
@@ -104,7 +111,7 @@ cleanup() { kill "${pids[@]}" 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
 (cd "$ROOT/backend" && source .venv/bin/activate && \
-  HP_ENV=dev DATABASE_URL="sqlite:///$STATE/test.db" MEDIA_DIR="$STATE/media" \
+  HP_ENV=dev DATABASE_URL="sqlite:///$STATE/test.db" MEDIA_DIR="$STATE/media" RELEASE_PUBKEY="${RELEASE_PUBKEY:-}" \
   SECRET_KEY="$SECRET_KEY" AGENT_API_KEY="$AGENT_API_KEY" \
   ADMIN_USERNAME=admin ADMIN_PASSWORD="$ADMIN_PASSWORD" LICENSE_FILE=/nonexistent \
   CORS_ORIGINS="http://localhost:5182,http://127.0.0.1:5182" \

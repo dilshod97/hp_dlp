@@ -200,11 +200,14 @@ def hello(payload: HelloIn, session: Session = Depends(get_session)):
         session, payload.agent_uid,
         hostname=payload.hostname, full_name=payload.full_name,
         ip_address=payload.ip_address, os_name=payload.os_name,
-        agent_version=payload.agent_version, last_os_user=norm_user(payload.os_user),
+        agent_version=payload.agent_version, last_os_user=norm_user(payload.os_user), sysinfo=payload.sysinfo,
     )
     Resolver(session, agent)(payload.os_user)   # yangi qurilma/akkaunt bo'lsa — xodim darhol paydo bo'ladi
     session.commit()
-    return HelloOut(agent_id=agent.id, dedupe_sec=_dedupe_window(session) or 300)
+    from .updates import _latest
+    rel = _latest(session)
+    return HelloOut(agent_id=agent.id, dedupe_sec=_dedupe_window(session) or 300,
+                    latest_version=rel.version if rel else None)
 
 
 @router.post("/events")

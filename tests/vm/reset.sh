@@ -4,7 +4,7 @@ VM="${VM:-Windows 11}"
 rm -f ~/Downloads/HPDLP-S5-yuklandi.docx ~/Documents/HPDLP-S7-telegram.docx \
       ~/.hp-dlp-vmtest/s16_code ~/.hp-dlp-vmtest/s17-isolated.txt ~/.hp-dlp-vmtest/s17-restored.txt
 prlctl exec "$VM" --current-user powershell -NoProfile -Command \
-  "Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HPDLP-S8-TestApp' -EA SilentlyContinue; 'ok'" | tail -1
+  "Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HPDLP-S8-TestApp' -EA SilentlyContinue; Get-Process msedge,notepad,charmap -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue; 'ok'" | tail -1
 prlctl exec "$VM" powershell -NoProfile -ExecutionPolicy Bypass -Command "
 if (Test-Path C:\HPBuild\protect.ps1) { & C:\HPBuild\protect.ps1 -Remove }
 Remove-Printer -Name 'HPDLP-S19-Printer' -EA SilentlyContinue

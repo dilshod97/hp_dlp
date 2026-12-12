@@ -166,3 +166,18 @@ def test_queue_seq_dedupe_gap_and_reset(client, admin):
     assert {"queue_gap", "queue_reset"} <= acts
     gap = next(e for e in warns if e["details"]["action"] == "queue_gap")
     assert gap["details"]["from"] == 3 and gap["details"]["to"] == 5
+
+
+def test_hello_sysinfo_and_latest_version(client, admin):
+    """Agent 0.6.4: qurilma ma'lumotlari saqlanadi (faqat ruxsat etilgan kalitlar, cheklangan); hello yangi versiyani aytadi."""
+    uid = "sysinfo-agent-0001"
+    r = client.post("/api/v1/ingest/hello", headers=AGENT, json={
+        "agent_uid": uid, "hostname": "PC-INV", "agent_version": "0.6.4",
+        "sysinfo": {"cpu": "Intel Core i7", "cores": 8, "ram_gb": 15.8, "disk_total_gb": 256, "disk_free_gb": 120,
+                    "ips": ["10.0.0.5"], "serial": "X" * 500, "evil": "<script>", "uptime_h": True}})
+    assert r.status_code == 200
+    assert "latest_version" in r.json()
+    a = next(x for x in client.get("/api/v1/agents?limit=200", headers=admin).json()["items"] if x["hostname"] == "PC-INV")
+    si = a["sysinfo"]
+    assert si["cpu"] == "Intel Core i7" and si["cores"] == 8 and si["ips"] == ["10.0.0.5"]
+    assert "evil" not in si and len(si["serial"]) == 200 and "uptime_h" not in si

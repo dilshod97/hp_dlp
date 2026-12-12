@@ -47,3 +47,4 @@ agent/.running*
 agent/.tg_seen*
 agent/.lock.json*
 agent/queue/
+agent/release_pubkey.txt
