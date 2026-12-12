@@ -38,3 +38,20 @@ class MssScreenshot(ScreenshotProvider):
         except Exception as e:  # noqa: BLE001
             log.warning("skrinshot olinmadi: %s", e)
             return None
+
+
+def screen_signature(jpeg: bytes) -> bytes | None:
+    """Ekranning kichik kulrang "izi" (32x18) — ekran o'zgarganini aniqlash uchun."""
+    try:
+        import io
+        from PIL import Image
+        return Image.open(io.BytesIO(jpeg)).convert("L").resize((32, 18)).tobytes()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def same_screen(a: bytes | None, b: bytes | None, threshold: float = 3.0) -> bool:
+    """Ikki iz deyarli bir xilmi (o'rtacha piksel farqi < threshold, 0..255)."""
+    if not a or not b or len(a) != len(b):
+        return False
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a) < threshold

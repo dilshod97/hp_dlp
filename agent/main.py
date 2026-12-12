@@ -97,6 +97,8 @@ def main() -> None:
             dialog_detector = None
 
     last_screenshot = 0.0
+    last_sig, last_sent_shot = None, 0.0   # ekran o'zgarmasa davriy surat yuborilmaydi (10 daqiqada bir nazorat)
+    from collectors.screenshot import same_screen, screen_signature
     last_file = 0.0
     last_dialog_shot = 0.0
     last_hello = time.time()
@@ -124,7 +126,11 @@ def main() -> None:
                 shot = screenshot.capture()
                 if shot:
                     data, app, title = shot
-                    client.send_screenshot(data, app, title)
+                    sig = screen_signature(data)
+                    keep = int(client.policy.get("dedupe_sec") or 300)   # siyosat: takrorni saqlamaslik oralig'i
+                    if not same_screen(sig, last_sig) or now - last_sent_shot >= max(60, keep):
+                        client.send_screenshot(data, app, title)
+                        last_sig, last_sent_shot = sig, now
                 last_screenshot = now
 
             # 2c) Fayl yuborish lahzasi: "fayl tanlash/yuklash" oynasi ochilsa skrinshot

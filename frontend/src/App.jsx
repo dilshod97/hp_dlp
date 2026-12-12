@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { readRoute, writeRoute } from "./route.js";
 import { api, getToken, setToken, getUser, setUser } from "./api.js";
 import { t, getLang, setLang, LANGS } from "./i18n.js";
 import {
@@ -107,11 +108,32 @@ function Login({ onDone, lang, onLang }) {
 
 export default function App() {
   const [authed, setAuthed] = useState(!!getToken());
-  const [view, setView] = useState("overview");
+  // Ochiq sahifa URL'dan (#/telegram): refresh qilinsa o'sha sahifa qoladi
+  const [view, setViewState] = useState(() => readRoute().view || "overview");
+  const setView = useCallback((v) => {
+    setViewState(v);
+    const { params } = readRoute();
+    // boshqa sahifaga o'tilsa ochiq xodim profili yopiladi, oraliq sanalari saqlanadi
+    writeRoute(v, { from: params.from, to: params.to }, { push: true });
+  }, []);
+  useEffect(() => {
+    const onPop = () => setViewState(readRoute().view || "overview");
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onPop);
+    return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("hashchange", onPop); };
+  }, []);
   const [lang, setLangState] = useState(getLang());
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem("qalqon_theme") || "light"; } catch { return "light"; } });
   const [pkey, setPkey] = useState(() => { try { return localStorage.getItem("hp_period") || "7"; } catch { return "7"; } });
-  const [custom, setCustom] = useState({ from: "", to: "" });
+  const [custom, setCustomState] = useState(() => {
+    const { params } = readRoute();
+    return { from: params.from || "", to: params.to || "" };
+  });
+  const setCustom = (c) => {
+    setCustomState(c);
+    const { view: v, params } = readRoute();
+    writeRoute(v || "overview", { ...params, from: c.from, to: c.to });
+  };
   const [overview, setOverview] = useState(null);
   const [eventTypes, setEventTypes] = useState([]);
   const [agents, setAgents] = useState([]);

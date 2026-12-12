@@ -23,16 +23,18 @@ def _migrate() -> None:
     """create_all mavjud jadvalga ustun qo'shmaydi — yangi ustunlarni shu yerda qo'shamiz."""
     from sqlalchemy import inspect, text
     wanted = {
-        "capturedfile": {"content_text": "TEXT", "extract_method": "VARCHAR", "employee_id": "INTEGER", "os_user": "VARCHAR"},
+        "capturedfile": {"content_text": "TEXT", "extract_method": "VARCHAR", "employee_id": "INTEGER", "os_user": "VARCHAR",
+                         "sha256": "VARCHAR"},
         "auditlog": {"ip": "VARCHAR"},
         "agentrelease": {"signature": "VARCHAR"},
+        "policy": {"dedupe_minutes": "INTEGER DEFAULT 5"},
         "agent": {"last_os_user": "VARCHAR", "lock_screen": "BOOLEAN DEFAULT 0", "lock_isolate": "BOOLEAN DEFAULT 0",
                   "lock_reason": "VARCHAR", "lock_by": "VARCHAR", "lock_at": "TIMESTAMP", "lock_seq": "INTEGER DEFAULT 0",
                   "lock_code_hash": "VARCHAR", "lock_applied_at": "TIMESTAMP",
                   "q_epoch": "VARCHAR", "q_last": "INTEGER DEFAULT 0"},
         "event": {"employee_id": "INTEGER", "os_user": "VARCHAR"},
         "detection": {"employee_id": "INTEGER"},
-        "screenshot": {"employee_id": "INTEGER"},
+        "screenshot": {"employee_id": "INTEGER", "sha256": "VARCHAR"},
     }
     insp = inspect(engine)
     with engine.begin() as conn:
@@ -44,8 +46,9 @@ def _migrate() -> None:
                 if col not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
                     log.info("Migratsiya: %s.%s qo'shildi", table, col)
-            if "employee_id" in cols:
-                conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_employee_id ON {table} (employee_id)"))
+            for icol in ("employee_id", "sha256"):
+                if icol in cols:
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{icol} ON {table} ({icol})"))
     _backfill_employees()
 
 

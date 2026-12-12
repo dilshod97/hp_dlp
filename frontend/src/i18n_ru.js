@@ -338,6 +338,8 @@ export default {
   "yuborildi": "отправлен",
   "qabul qilindi": "получен",
   "Uzatilgan": "Переслано",
+  "Takrorni saqlamaslik oralig'i (daqiqa)": "Интервал без повторного сохранения (мин)",
+  "Shu oraliqda aynan bir xil ma'lumot (fayl harakati, bufer matni, o'zgarmagan ekran) qayta saqlanmaydi. 0 — o'chiq. Telegram xabari ID bo'yicha har doim bir marta.": "В этом интервале идентичные данные (действие с файлом, текст буфера, неизменный экран) повторно не сохраняются. 0 — выключено. Сообщение Telegram по ID всегда сохраняется один раз.",
   "Faoliyat tasmasi": "Лента активности",
   "Fayllar va USB": "Файлы и USB",
   "Chop etish": "Печать",

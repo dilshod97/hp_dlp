@@ -100,6 +100,7 @@ class CapturedFile(SQLModel, table=True):
     agent_id: int = Field(index=True, foreign_key="agent.id")
     employee_id: Optional[int] = Field(default=None, index=True)
     os_user: Optional[str] = None
+    sha256: Optional[str] = Field(default=None, index=True)   # mazmun xeshi: bir xil fayl diskda BIR marta saqlanadi
     filename: str
     path: str                              # media ichidagi nisbiy yo'l (serverda)
     source_path: Optional[str] = None      # fayl kompyuterda qayerda edi (masalan C:\Users\...\Downloads)
@@ -124,6 +125,7 @@ class Policy(SQLModel, table=True):
     detect_passport: bool = True
     block_usb: bool = False          # haqiqiy bloklash agent tomonida (keyingi bosqich)
     retention_days: int = 90         # ma'lumotni qancha saqlash
+    dedupe_minutes: int = 5          # shu oraliqda aynan bir xil ma'lumot (fayl harakati, bufer, ekran) qayta saqlanmaydi
     updated_at: datetime = Field(default_factory=utcnow)
 
 
@@ -167,6 +169,7 @@ class Screenshot(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     agent_id: int = Field(index=True, foreign_key="agent.id")
     employee_id: Optional[int] = Field(default=None, index=True)
+    sha256: Optional[str] = Field(default=None, index=True)
     path: str
     app: Optional[str] = None
     title: Optional[str] = None

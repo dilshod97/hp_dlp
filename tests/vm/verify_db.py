@@ -37,7 +37,7 @@ check("S1", "Klaviatura (Notepad) + 'maxfiy' -> crit",
 # S2 bufer + karta
 c = ev("type='clipboard' and text like '%HPDLP-S2%'")
 check("S2", "Bufer + karta raqami -> crit, maskalangan",
-      len(c) == 1 and c[0]["severity"] == "crit" and any(x.get("kind") == "card" for x in det(c[0]).get("dlp", [])),
+      len(c) >= 1 and all(e["severity"] == "crit" and any(x.get("kind") == "card" for x in det(e).get("dlp", [])) for e in c),
       [(e["severity"], det(e).get("dlp")) for e in c])
 
 # S3 veb: to'liq URL + davomiylik
@@ -162,8 +162,9 @@ def _rd(n):
 iso, rest = _rd("s17-isolated.txt"), _rd("s17-restored.txt")
 s17 = ev("text like '%HPDLP-S17%'")
 check("S17", "Tarmoqdan ajratish: internet yopiq, DLP serveri ochiq, hodisalar keladi; ochilgach tiklandi",
-      any("tarmoq" in (e["text"] or "") for e in applied) and "telegram.org -> YOPIQ" in iso
-      and "8050/health -> OCHIQ" in iso and "telegram.org -> OCHIQ" in rest and s17 and lk and not lk[1],
+      any("tarmoq" in (e["text"] or "") for e in applied)
+      and "example.com -> YOPIQ" in iso and "telegram.org -> YOPIQ" in iso and "8050/health -> OCHIQ" in iso
+      and "example.com -> OCHIQ" in rest and "telegram.org -> OCHIQ" in rest and s17 and lk and not lk[1],
       {"ajratilgan": iso.split(), "tiklangan": rest.split(), "S17_hodisa": len(s17)})
 own = db.execute("select count(*) from event where type='keyboard' and app in ('hp-dlp-agent.exe','__self__')").fetchone()[0]
 check("Q6", "Bloklash oynasiga kiritilgan kod klaviaturadan yozilmagan", own == 0, own)
@@ -211,6 +212,29 @@ check("Q5", "Barcha hodisa va fayllar xodimga biriktirilgan", unst == 0, unst)
 # Q8 navbatdan hech narsa yo'qolmagan (bo'shliq / qayta boshlanish ogohlantirishi yo'q), takrorlar saqlanmagan
 qw = db.execute("select count(*) from event where type='agent' and (details like '%queue_gap%' or details like '%queue_reset%' or details like '%queue_dropped%')").fetchone()[0]
 check("Q8", "Agent navbatidan hech bir yozuv yo'qolmagan", qw == 0, qw)
+# Q9 bir xil ma'lumot qayta saqlanmagan: aynan bir xil fayl harakati, fayl nusxasi diskda, surat, bufer matni
+win = (db.execute("select coalesce(dedupe_minutes, 5) from policy").fetchone() or [5])[0]
+# siyosatdagi oraliq ichida aynan bir xil fayl harakati (agent, mazmun, nom, kanal, chat, manzil) ikki marta yo'q
+dup_files = db.execute("""select count(*) from capturedfile e join capturedfile p on p.id < e.id and p.agent_id = e.agent_id
+    and p.sha256 = e.sha256 and p.filename = e.filename and coalesce(p.channel,'') = coalesce(e.channel,'')
+    and coalesce(p.context_title,'') = coalesce(e.context_title,'') and coalesce(p.source_path,'') = coalesce(e.source_path,'')
+    and abs(julianday(e.occurred_at) - julianday(p.occurred_at)) * 1440 <= ?""", (win,)).fetchone()[0]
+blob_copies = db.execute("select count(*) from (select sha256, count(distinct path) n from capturedfile where sha256 is not null group by 1 having n > 1)").fetchone()[0]
+shot_dups = db.execute("""select count(*) from screenshot s join screenshot p on p.id = (select max(id) from screenshot x
+    where x.agent_id = s.agent_id and x.id < s.id) where s.sha256 = p.sha256""").fetchone()[0]
+# siyosatdagi oraliq (standart 5 daqiqa) ichida bir xil bufer matni ikki marta yo'q
+clip_dups = db.execute("""select count(*) from event e join event p on p.agent_id = e.agent_id and p.type = 'clipboard'
+    and p.id < e.id and p.text = e.text and abs(julianday(e.occurred_at) - julianday(p.occurred_at)) * 1440 <= ?
+    where e.type = 'clipboard'""", (win,)).fetchone()[0]
+check("Q9", "Bir xil ma'lumot qayta saqlanmagan (fayl harakati, fayl nusxasi, surat, bufer)",
+      dup_files == 0 and blob_copies == 0 and shot_dups == 0 and clip_dups == 0,
+      {"fayl_harakati": dup_files, "fayl_nusxasi": blob_copies, "surat": shot_dups, "bufer": clip_dups})
+# Q10 oflayn olingan suratlar asl vaqti bilan (qabul vaqti emas): bir vaqtga tushgan suratlar yo'q
+same_t = db.execute("select count(*) from (select agent_id, substr(occurred_at,1,19) t, count(*) c from screenshot group by 1,2 having c > 1)").fetchone()[0]
+late_f = db.execute("""select count(*) from capturedfile where filename like 'HPDLP-S20%'
+    and (julianday(created_at) - julianday(occurred_at)) * 86400 > 20""").fetchone()[0]
+check("Q10", "Oflayn paytdagi surat/fayl olingan vaqti bilan (qabul vaqti emas)", same_t == 0 and late_f >= 1,
+      {"bir_vaqtga_tushgan_surat": same_t, "S20_fayl_asl_vaqtli": late_f})
 # Q3 sinov xabarlari/fayllari FAQAT Saved Messages'ga bog'langan (chat almashishda noto'g'ri chatga yozilmagan)
 wrong_ev = db.execute("""select count(*) from event where type='telegram' and text like '%HPDLP-%'
                          and title <> 'Saved Messages'""").fetchone()[0]

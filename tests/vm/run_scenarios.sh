@@ -15,10 +15,32 @@ cp "$ROOT/tests/vm/vm_auto.py" "$ROOT/tests/vm/auto.ps1" "$ROOT/tests/vm/pwtest.
 netprobe() { prlctl exec "$VM" --current-user powershell -NoProfile -EncodedCommand "$(iconv -f utf-8 -t utf-16le "$ROOT/tests/vm/netprobe.ps1" | base64)" 2>&1 | grep -E "OCHIQ|YOPIQ"; }
 
 vm_user() { prlctl exec "$VM" --current-user powershell -NoProfile -ExecutionPolicy Bypass -Command "$1" 2>&1 | grep -v '^$' | tail -4; }
-vm_sys()  { prlctl exec "$VM" powershell -NoProfile -ExecutionPolicy Bypass -Command "$1" 2>&1 | grep -v '^$' | tail -4; }
+vm_sys()  {
+  # Parallels ba'zan bir martalik xato beradi (PrlJob ...) — muhim qadam (masalan internetni qayta ochish) bajarilmay
+  # qolmasligi uchun qayta urinamiz
+  local out i
+  for i in 1 2 3; do
+    out=$(prlctl exec "$VM" powershell -NoProfile -ExecutionPolicy Bypass -Command "$1" 2>&1 | grep -v '^$' | tail -4)
+    echo "$out"
+    echo "$out" | grep -q "PrlJob" || break
+    echo "  (Parallels xatosi — qayta urinish $i)"; sleep 3
+  done
+}
+fw_outbound() { prlctl exec "$VM" powershell -NoProfile -Command "(Get-NetFirewallProfile -Name Public).DefaultOutboundAction" 2>/dev/null | tr -d '\r' | tail -1; }
+wait_fw() {  # izolyatsiya holati haqiqatan qo'llanguncha kutish (Block / Allow)
+  for i in $(seq 1 20); do [ "$(fw_outbound)" = "$1" ] && return 0; sleep 3; done
+  echo "  OGOHLANTIRISH: firewall $1 holatiga o'tmadi"
+}
 auto()    {
+  # Parallels ba'zan bir martalik xato beradi (PrlJob ... Invalid argument) — shunda 2 marta qayta urinamiz
   local args=""; for a in "$@"; do args="$args '$(printf %s "$a" | sed "s/'/''/g")'"; done
-  vm_user "iwr http://$HOST:8051/auto.ps1 -OutFile \$env:TEMP\\auto.ps1 -UseBasicParsing; & \$env:TEMP\\auto.ps1 $args"
+  local out i
+  for i in 1 2 3; do
+    out=$(vm_user "iwr http://$HOST:8051/auto.ps1 -OutFile \$env:TEMP\\auto.ps1 -UseBasicParsing; & \$env:TEMP\\auto.ps1 $args")
+    echo "$out"
+    echo "$out" | grep -q "PrlJob" || break
+    echo "  (Parallels xatosi — qayta urinish $i)"; sleep 3
+  done
 }
 step() { echo; echo "== $*  ($(date -u +%H:%M:%S) UTC)"; }
 
@@ -130,10 +152,13 @@ python3 "$ROOT/tests/vm/panel_actions.py" status
 
 step "S17 Tarmoqdan ajratish (paneldan) -> internet yopiq, DLP serveri ochiq -> paneldan ochish"
 echo "  oldin:"; netprobe
-python3 "$ROOT/tests/vm/panel_actions.py" lock isolate; sleep 15
+python3 "$ROOT/tests/vm/panel_actions.py" lock isolate
+wait_fw Block; sleep 3
 echo "  ajratilgan:"; netprobe | tee "$STATE/s17-isolated.txt"
-auto notepad "HPDLP-S17 izolyatsiya paytida yozilgan"; sleep 8; auto close_notepad
-python3 "$ROOT/tests/vm/panel_actions.py" unlock; sleep 15
+# izolyatsiya paytida ham agent hodisalari DLP serveriga yetib borishi (oynaga bog'liq bo'lmagan bufer hodisasi)
+vm_user "Set-Clipboard -Value 'HPDLP-S17 izolyatsiya paytida nusxalangan'; 'ok'"; sleep 10
+python3 "$ROOT/tests/vm/panel_actions.py" unlock
+wait_fw Allow; sleep 3
 echo "  ochilgandan keyin:"; netprobe | tee "$STATE/s17-restored.txt"
 
 step "S20 Internet yo'q + fayl + agent o'ldirildi -> qayta ulanganda hammasi yetib keladi"

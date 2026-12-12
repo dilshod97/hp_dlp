@@ -76,3 +76,23 @@ def test_queue_limit_reports_dropped(tmp_path):
     c.flush()
     titles = [e.get("title", "") for p in s.posts for e in p[1]["json"]["events"]]
     assert any("2 ta eng eski yozuv o'chirildi" in t for t in titles)
+
+
+def test_unchanged_screen_detected():
+    import io
+
+    from PIL import Image
+
+    from collectors.screenshot import same_screen, screen_signature
+
+    def jpg(color, box=None):
+        im = Image.new("RGB", (640, 360), color)
+        if box:
+            Image.Image.paste(im, (255, 0, 0), box)
+        b = io.BytesIO()
+        im.save(b, format="JPEG", quality=60)
+        return b.getvalue()
+
+    a, a2 = screen_signature(jpg((20, 40, 60))), screen_signature(jpg((20, 40, 60)))
+    changed = screen_signature(jpg((20, 40, 60), (0, 0, 320, 360)))      # ekranning yarmi o'zgardi
+    assert same_screen(a, a2) and not same_screen(a, changed)

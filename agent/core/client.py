@@ -5,6 +5,7 @@ import os
 
 import requests
 
+from collectors.base import now_iso
 from core.queue import DiskQueue
 
 log = logging.getLogger("agent.client")
@@ -37,6 +38,7 @@ class ServerClient:
             state_dir = tempfile.mkdtemp(prefix="hpdlp-")
         self.queue = DiskQueue(os.path.join(state_dir, "queue"))
         self.online = False          # hello muvaffaqiyatli bo'lgandan keyin yuboriladi
+        self.policy: dict = {}       # serverdan (hello): dedupe_sec va h.k.
 
     def hello(self, hostname: str, full_name: str, os_name: str,
               ip_address: str | None = None, agent_version: str | None = None) -> bool:
@@ -52,6 +54,7 @@ class ServerClient:
             )
             r.raise_for_status()
             log.info("Serverga ulanish muvaffaqiyatli: %s", r.json())
+            self.policy = r.json()
             self.online = True
             return True
         except requests.RequestException as e:
@@ -93,11 +96,13 @@ class ServerClient:
                   source_url: str = "", context_app: str = "", context_title: str = "") -> None:
         self.queue.put("file", {"filename": filename, "mime": mime, "channel": channel, "source_path": source_path,
                                 "source_url": source_url, "context_app": context_app,
-                                "context_title": context_title, "os_user": self.os_user}, blob=data)
+                                "context_title": context_title, "os_user": self.os_user,
+                                "captured_at": now_iso()}, blob=data)
         self.flush()
 
     def send_screenshot(self, jpeg_bytes: bytes, app: str = "", title: str = "") -> None:
-        self.queue.put("screenshot", {"app": app, "title": title, "os_user": self.os_user}, blob=jpeg_bytes)
+        self.queue.put("screenshot", {"app": app, "title": title, "os_user": self.os_user,
+                                      "captured_at": now_iso()}, blob=jpeg_bytes)
         self.flush()
 
     def flush(self, max_items: int = 200) -> bool:
@@ -136,7 +141,8 @@ class ServerClient:
                 else:
                     p = meta["payload"]
                     form = {"agent_uid": self.agent_uid, "os_user": p.get("os_user") or "",
-                            "q_epoch": self.queue.epoch, "q_seq": str(meta["seq"])}
+                            "q_epoch": self.queue.epoch, "q_seq": str(meta["seq"]),
+                            "captured_at": p.get("captured_at") or ""}   # oflayn navbatda turgan bo'lsa ham asl vaqt
                     if meta["kind"] == "file":
                         form.update({k: p.get(k) or "" for k in ("filename", "channel", "source_path", "source_url",
                                                                   "context_app", "context_title")})

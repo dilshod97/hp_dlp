@@ -4,6 +4,7 @@ import {
   SEV, TYPE_LABEL, timeAgo, hhmm, eventDesc, toDate,
 } from "./ui.jsx";
 import { api, mediaUrl, safeHref } from "./api.js";
+import { readRoute, setRouteParam } from "./route.js";
 import { t, getLocale } from "./i18n.js";
 
 const nm = (amap, id) => amap[id] || `#${id}`;
@@ -601,7 +602,7 @@ function appLabel(app) {
   if (!app) return "—";
   return APP_NAME[app.toLowerCase()] || app.replace(/\.exe$/i, "");
 }
-// Oyna sarlavhasidan kontekst (kim bilan): "‎Malika – (2)" -> "Malika"
+// Oyna sarlavhasidan kontekst (kim bilan): "‎Ali – (2)" -> "Ali"
 function msgContext(e) {
   let t = (e.title || "").replace(/[‎‏‪-‮]/g, "").trim(); // ko'rinmas belgilar
   if (!t) return "";
@@ -1120,18 +1121,19 @@ export function PolicyView({ role }) {
   const [p, setP] = useState(null);
   const [kw, setKw] = useState("");
   const [ret, setRet] = useState(90);
+  const [dd, setDd] = useState(5);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cleanMsg, setCleanMsg] = useState("");
   useEffect(() => {
-    api.getPolicy().then((pol) => { setP(pol); setKw(pol.keywords); setRet(pol.retention_days); }).catch(() => {});
+    api.getPolicy().then((pol) => { setP(pol); setKw(pol.keywords); setRet(pol.retention_days); setDd(pol.dedupe_minutes ?? 5); }).catch(() => {});
   }, []);
   if (!p) return <Panel><Empty>{t("Yuklanmoqda...")}</Empty></Panel>;
 
   async function save() {
     setBusy(true); setSaved(false);
     try {
-      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, retention_days: Number(ret) });
+      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, retention_days: Number(ret), dedupe_minutes: Number(dd) });
       setP(upd); setSaved(true);
     } catch { /* */ } finally { setBusy(false); }
   }
@@ -1157,6 +1159,10 @@ export function PolicyView({ role }) {
         <label className="chk"><input type="checkbox" checked={p.block_usb} disabled={!canEdit} onChange={() => toggle("block_usb")} /> {t("USB orqali chiqishni bloklash")} <span className="muted">{t("(enforcement — keyingi bosqich)")}</span></label>
         <label className="fld">{t("Ma'lumotni saqlash muddati (kun)")}
           <input type="number" min="1" className="num" value={ret} disabled={!canEdit} onChange={(e) => { setRet(e.target.value); setSaved(false); }} />
+        </label>
+        <label className="fld">{t("Takrorni saqlamaslik oralig'i (daqiqa)")}
+          <input type="number" min="0" max="1440" className="num" value={dd} disabled={!canEdit} onChange={(e) => { setDd(e.target.value); setSaved(false); }} />
+          <span className="muted small">{t("Shu oraliqda aynan bir xil ma'lumot (fayl harakati, bufer matni, o'zgarmagan ekran) qayta saqlanmaydi. 0 — o'chiq. Telegram xabari ID bo'yicha har doim bir marta.")}</span>
         </label>
         {canEdit && (
           <div className="modal-actions">
@@ -1704,7 +1710,15 @@ function AssignmentHistory({ rows }) {
 export function DrillHost({ amap, period, go, children }) {
   const [spec, setSpec] = useState(null);
   const [rec, setRec] = useState(null);
-  const [emp, setEmp] = useState(null);
+  // Ochiq xodim profili URL'da (?emp=ID) — refresh qilinsa ham ochiq qoladi
+  const [emp, setEmpState] = useState(() => Number(readRoute().params.emp) || null);
+  const setEmp = (id) => { setEmpState(id); setRouteParam("emp", id || ""); };
+  useEffect(() => {
+    const onPop = () => setEmpState(Number(readRoute().params.emp) || null);
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onPop);
+    return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("hashchange", onPop); };
+  }, []);
   const [employees, setEmployees] = useState([]);
   const reloadEmployees = () => api.employees().then(setEmployees).catch(() => {});
   useEffect(() => { reloadEmployees(); const id = setInterval(reloadEmployees, 60000); return () => clearInterval(id); }, []);

@@ -17,7 +17,7 @@ python3 tests/vm/verify_db.py            # bazadan PASS/FAIL
 
 ## Yakuniy natija
 
-**30/30 PASS.** Toza baza, noldan to'liq o'tkazilgan (08:09–08:20 UTC). Avtomatikaning xavfsizlik to'xtatishlari: 0.
+**32/32 PASS.** Toza baza, noldan to'liq o'tkazilgan (10:09–10:17 UTC). S15 qayta o'tkazildi: birinchi urinishda aynan shu paytda paneldan qo'lda "test" bloklashi qilingan edi (bloklangan ekranda yozilgan matn — to'g'ri ravishda — hech qayerga o'tmadi). Avtomatikaning xavfsizlik to'xtatishlari: 0.
 
 | # | Tekshiruv | Natija |
 |---|---|---|
@@ -51,6 +51,8 @@ python3 tests/vm/verify_db.py            # bazadan PASS/FAIL
 | Q6 | Bloklash oynasiga kiritilgan kod klaviaturadan yozilmagan | ✅ PASS |
 | Q7 | Bloklash paytida tugmalar orqadagi dasturga o'tmagan (kod hech qayerga yozilmagan) | ✅ PASS |
 | Q8 | Agent navbatidan hech bir yozuv yo'qolmagan | ✅ PASS |
+| Q9 | Bir xil ma'lumot qayta saqlanmagan (fayl harakati, fayl nusxasi, surat, bufer) | ✅ PASS |
+| Q10 | Oflayn paytdagi surat/fayl olingan vaqti bilan (qabul vaqti emas) | ✅ PASS |
 
 ## Sinov davomida topilib tuzatilgan xatolar
 
@@ -76,6 +78,7 @@ python3 tests/vm/verify_db.py            # bazadan PASS/FAIL
 | 19 | **Bufer fayli ochiq chatga "yuborildi" deb ko'rsatilardi** — nohaq ayblov xavfi | Foydalanuvchi skrinshoti | Chatda faqat tasdiqlangan dalil; terilgan matn va bufer — faqat "Barcha izlar"da, "tasdiqlanmagan" belgisi bilan. Har xabarda dalil manbai |
 | 20 | Dastur ochish/yopish, chop etilgan hujjat, qulf/faolsizlik izi yo'q edi | Foydalanuvchi talabi | Jarayonlar va seans kolektorlari, guard chop etish jurnalini o'qiydi (S18, S19). Xodimning "Faoliyat tasmasi" |
 | 21 | **Oflayn navbat faqat xotirada edi:** internet yo'q paytda kompyuter o'chirilsa yoki agent o'ldirilsa, yig'ilgan hodisalar yo'qolardi. Fayl va skrinshotlar umuman navbatga tushmasdi. Agent server bo'lmagan holda ishga tushsa, hodisalar yozilmasdi | Foydalanuvchi savoli + kod tahlili | **Diskdagi navbat** (`agent/core/queue.py`): hamma narsa avval diskka yoziladi, server qabul qilgandan keyingina o'chiriladi. Tartib raqami: takror saqlanmaydi; bo'shliq yoki navbat o'chirilsa — ogohlantirish (S20, Q8) |
+| 22 | **Bir xil ma'lumot qayta saqlanardi** (bitta hujjat 5 marta, o'zgarmagan ekran, bufer qayta sinxronlanishi); oflayn suratlar qabul vaqti bilan yozilardi | Foydalanuvchi | Fayl mazmuni (SHA-256) bir marta saqlanadi; siyosatdagi oraliq (standart 5 daqiqa) ichida aynan bir xil fayl harakati, bufer, surat qayta saqlanmaydi; Telegram xabari ID bo'yicha bir marta; oyna/sayt vaqti birlashtiriladi; surat va fayl olingan vaqti bilan (Q9, Q10) |
 | 14 | Agentni xodim o'chirib qo'ya olardi, iz qolmasdi | S14 | Admin vazifasi agentni ~1 daqiqada qayta yoqadi. Bitta nusxa. "Agent to'xtatilgan edi" ogohlantirishi (S14) |
 
 ## Resurs sarfi (x64 emulyatsiyada, ARM VM)
@@ -89,5 +92,5 @@ python3 tests/vm/verify_db.py            # bazadan PASS/FAIL
 - **Telegram Desktop (Qt):** sinov Telegram Air'da o'tdi. Qt versiyasi uchun eski best-effort usul qoldi.
 
 ## Qo'shimcha testlar (CI)
-- Backend: 55 test, jumladan xodim almashinuvi, jonli kuzatuv, Telegram dedup va xavfsizlik.
-- Agent mantiqi: 16 test — Telegram parser, chat almashish poygasi, klaviatura bo'laklari, himoya izi, bloklash, faoliyat, diskdagi navbat.
+- Backend: 59 test, jumladan xodim almashinuvi, jonli kuzatuv, Telegram dedup va xavfsizlik.
+- Agent mantiqi: 17 test — Telegram parser, chat almashish poygasi, klaviatura bo'laklari, himoya izi, bloklash, faoliyat, diskdagi navbat.

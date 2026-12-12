@@ -19,6 +19,7 @@ class HelloOut(BaseModel):
     agent_id: int
     # Keyinchalik: agentga yuboriladigan sozlama/siyosat shu yerda qaytadi.
     screenshot_interval_sec: int = 60
+    dedupe_sec: int = 300            # agent: o'zgarmagan ekranni shu oraliqda bir marta yuboradi
     enabled_collectors: list[str] = ["active_window", "keyboard", "usb", "printer", "software", "screenshot"]
 
 
@@ -185,6 +186,7 @@ class PolicyOut(BaseModel):
     detect_passport: bool
     block_usb: bool
     retention_days: int
+    dedupe_minutes: int = 5
 
 
 class PolicyUpdate(BaseModel):
@@ -193,6 +195,7 @@ class PolicyUpdate(BaseModel):
     detect_passport: Optional[bool] = None
     block_usb: Optional[bool] = None
     retention_days: Optional[int] = Field(default=None, ge=7, le=3650)   # 0/salbiy -> hammasi o'chib ketardi
+    dedupe_minutes: Optional[int] = Field(default=None, ge=0, le=1440)   # 0 = vaqt bo'yicha takror tekshirilmaydi
 
 
 class UserOut(BaseModel):

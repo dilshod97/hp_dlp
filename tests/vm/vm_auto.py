@@ -96,8 +96,22 @@ def tg_saved():
     left = by_aid(w, "LeftColumn")
     item = left.Control(searchDepth=25, Compare=lambda c, d: (c.ClassName or "").startswith("ListItem-button")
                         and "Saved Mess" in (c.Name or ""))
-    if not item.Exists(5, 0.2):
-        raise SystemExit("Saved Messages ro'yxatda topilmadi")
+    if not item.Exists(3, 0.2):
+        # Ro'yxatda ko'rinmayapti (yangi xabarli chatlar uni pastga surgan) — Telegram qidiruvi orqali ochamiz.
+        # Qidiruv maydoniga yozish hech kimga xabar yubormaydi.
+        search = by_aid(w, "telegram-search-input", timeout=3)
+        if not search:
+            raise SystemExit("Saved Messages ro'yxatda ham, qidiruvda ham topilmadi")
+        search.SetFocus()
+        time.sleep(0.3)
+        require_fg("telegram")
+        type_slow("Saved Messages")
+        time.sleep(2)
+        item = left.Control(searchDepth=30, Compare=lambda c, d: (c.ClassName or "").startswith("ListItem-button")
+                            and "Saved Mess" in (c.Name or ""))
+        if not item.Exists(4, 0.2):
+            auto.SendKeys("{Esc}", waitTime=0.5)
+            raise SystemExit("Saved Messages qidiruvda ham topilmadi")
     invoke(item)
     time.sleep(1.5)
     # pastga: "Scroll to bottom" tugmasi bo'lsa bosamiz
