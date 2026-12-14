@@ -63,12 +63,16 @@ agent_router = APIRouter(prefix="/api/v1/ingest/live", tags=["live"], dependenci
 @agent_router.get("")
 def live_config(agent_uid: str = Query(..., max_length=128), session: Session = Depends(get_session)):
     from .control import control_state
+    from ..models import Policy
     agent = _agent(session, agent_uid)
     with _lock:
         active = _active(agent.id)
     # "control" — masofadan bloklash holati (shu so'rov orqali har ~3 s da yetkaziladi)
+    control = control_state(agent)
+    pol = session.exec(select(Policy)).first()
+    control["block_usb"] = bool(pol and pol.block_usb)   # DLP siyosati: USB'ga yozishni to'sish (guard)
     return {"active": active, "interval_ms": FRAME_INTERVAL_MS, "max_width": MAX_WIDTH, "quality": QUALITY,
-            "control": control_state(agent)}
+            "control": control}
 
 
 @agent_router.post("/frame")

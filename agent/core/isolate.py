@@ -158,6 +158,41 @@ def isolate_off() -> str:
     return "o'chirildi"
 
 
+# --- USB/olib yuriladigan disklarga YOZISHNI bloklash (faqat o'qish) ---
+# HKLM\SYSTEM\CurrentControlSet\Control\StorageDevicePolicies\WriteProtect=1 -> barcha olib yuriladigan
+# disklar faqat o'qiladi (nusxa ko'chirib bo'lmaydi). SYSTEM huquqi kerak (guard'да bor). Yangi ulanган
+# qurilmaларда darhol ishlaydi; ulanган qurilma qayta ulanганда amal qiladi.
+_SDP_KEY = r"SYSTEM\CurrentControlSet\Control\StorageDevicePolicies"
+
+
+def usb_block_state() -> bool:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _SDP_KEY) as k:
+            return bool(winreg.QueryValueEx(k, "WriteProtect")[0])
+    except OSError:
+        return False
+
+
+def _set_usb_block(on: bool) -> None:
+    import winreg
+    k = winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, _SDP_KEY, 0, winreg.KEY_SET_VALUE)
+    try:
+        winreg.SetValueEx(k, "WriteProtect", 0, winreg.REG_DWORD, 1 if on else 0)
+    finally:
+        winreg.CloseKey(k)
+
+
+def usb_block_on() -> None:
+    _set_usb_block(True)
+    log.warning("USB/olib yuriladigan disklarga yozish BLOKLANDI (faqat o'qish)")
+
+
+def usb_block_off() -> None:
+    _set_usb_block(False)
+    log.info("USB yozuv bloki olib tashlandi")
+
+
 def run_guard():
     """SYSTEM yordamchi sikli (bitta nusxa)."""
     from core.guard import single_instance
@@ -204,6 +239,13 @@ def run_guard():
             except Exception as e:  # noqa: BLE001
                 log.error("Izolyatsiya xatosi: %s", e)
                 _report(s, base, uid, ctl.get("seq", 0), "apply_failed", f"tarmoq: {e}"[:300])
+            # USB/olib yuriladigan disklarga yozishni bloklash (DLP siyosati block_usb)
+            try:
+                want_usb = bool(ctl.get("block_usb"))
+                if want_usb != usb_block_state():
+                    usb_block_on() if want_usb else usb_block_off()
+            except Exception as e:  # noqa: BLE001
+                log.error("USB blok xatosi: %s", e)
         time.sleep(POLL_SEC)
 
 

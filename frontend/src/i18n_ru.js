@@ -208,6 +208,7 @@ export default {
   "Pasport raqamlarini aniqlash": "Обнаруживать номера паспортов",
   "USB orqali chiqishni bloklash": "Блокировать вынос через USB",
   "(enforcement — keyingi bosqich)": "(блокировка — следующий этап)",
+  "(yoqilsa, olib yuriladigan disklarga yozib bo'lmaydi — faqat o'qish)": "(если включено, на съёмные диски нельзя записывать — только чтение)",
   "Ma'lumotni saqlash muddati (kun)": "Срок хранения данных (дней)",
   "Saqlandi ✓": "Сохранено ✓",
   "Ma'lumotni tozalash": "Очистка данных",

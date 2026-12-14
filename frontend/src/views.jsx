@@ -1180,7 +1180,7 @@ export function PolicyView({ role }) {
         </label>
         <label className="chk"><input type="checkbox" checked={p.detect_cards} disabled={!canEdit} onChange={() => toggle("detect_cards")} /> {t("Bank karta raqamlarini aniqlash")}</label>
         <label className="chk"><input type="checkbox" checked={p.detect_passport} disabled={!canEdit} onChange={() => toggle("detect_passport")} /> {t("Pasport raqamlarini aniqlash")}</label>
-        <label className="chk"><input type="checkbox" checked={p.block_usb} disabled={!canEdit} onChange={() => toggle("block_usb")} /> {t("USB orqali chiqishni bloklash")} <span className="muted">{t("(enforcement — keyingi bosqich)")}</span></label>
+        <label className="chk"><input type="checkbox" checked={p.block_usb} disabled={!canEdit} onChange={() => toggle("block_usb")} /> {t("USB orqali chiqishni bloklash")} <span className="muted">{t("(yoqilsa, olib yuriladigan disklarga yozib bo'lmaydi — faqat o'qish)")}</span></label>
         <label className="fld">{t("Ma'lumotni saqlash muddati (kun)")}
           <input type="number" min="1" className="num" value={ret} disabled={!canEdit} onChange={(e) => { setRet(e.target.value); setSaved(false); }} />
         </label>
@@ -1380,7 +1380,7 @@ const CAPS = [
   { t: "Fayl monitoringi", s: "ok" },
   { t: "Veb-sayt nazorati (to'liq URL)", s: "ok" },
   { t: "OCR (rasmdagi matn)", s: "ok" },
-  { t: "USB/fayl chiqishini bloklash (enforcement)", s: "plan" },
+  { t: "USB/fayl chiqishini bloklash (enforcement)", s: "ok" },
   { t: "Veb sahifa mazmuni (kengaytma)", s: "plan" },
   { t: "Telegram nazorati (Desktop, UIA — best-effort)", s: "ok" },
   { t: "E-mail mazmuni (webmail, kengaytma)", s: "plan" },

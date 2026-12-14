@@ -48,3 +48,13 @@ def test_live_flow(client, agent, admin, users):
     assert client.post(f"/api/v1/live/{aid}/stop", headers=admin).status_code == 200
     assert cfg()["active"] is False
     assert client.get(f"/api/v1/live/{aid}/frame", headers=admin).status_code == 204
+
+
+def test_live_block_usb_policy(client, agent, admin):
+    """DLP siyosati block_usb -> live javobidagi control.block_usb (guard shuni o'qiydi)."""
+    cfg = lambda: client.get(f"/api/v1/ingest/live?agent_uid={agent}", headers=AGENT).json()  # noqa: E731
+    assert cfg()["control"]["block_usb"] is False            # standart: o'chiq
+    assert client.put("/api/v1/policy", headers=admin, json={"block_usb": True}).status_code == 200
+    assert cfg()["control"]["block_usb"] is True             # yoqildi -> guard bloklaydi
+    client.put("/api/v1/policy", headers=admin, json={"block_usb": False})
+    assert cfg()["control"]["block_usb"] is False            # o'chirildi -> blok olinadi

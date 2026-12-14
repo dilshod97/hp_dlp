@@ -185,9 +185,13 @@ def main() -> None:
 
 if __name__ == "__main__":
     import sys
-    if "--isolate-off" in sys.argv:      # favqulodda: tarmoqdan ajratishni qo'lda bekor qilish (administrator)
-        from core.isolate import isolate_off
+    if "--isolate-off" in sys.argv:      # favqulodda: tarmoqdan ajratish + USB blokini qo'lda bekor qilish
+        from core.isolate import isolate_off, usb_block_off
         print(isolate_off())
+        try:
+            usb_block_off()
+        except Exception:  # noqa: BLE001
+            pass
         sys.exit(0)
     if "--guard" in sys.argv:            # SYSTEM yordamchi: tarmoqdan ajratish (protect.ps1 o'rnatadi)
         from core.isolate import run_guard
