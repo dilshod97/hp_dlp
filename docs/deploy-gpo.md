@@ -142,7 +142,8 @@ foydalanuvchi `%LOCALAPPDATA%\HP-DLP` papkalarini qo'lda tozalash mumkin.
 
 ## 9. Hozircha cheklovlar (reja)
 
-- **Exe imzosi yo'q** — ommaviy tarqatishda Defender/antivirus bloklashi mumkin. Avval code-signing.
+- **Exe imzosi** — ommaviy tarqatishdan oldin exe + MSI'ni imzolang (aks holda Defender/antivirus bloklashi
+  mumkin). Tekin ichki yo'l (AD CS + GPO Trusted Publishers) va `sign.ps1`: [code-signing.md](code-signing.md).
 - **TLS yo'q** — agent↔server aloqasi hozir HTTPS'siz; ichki tarmoqда ishlaydi, lekin sertifikat uchun
   nginx + ichki CA qo'shilishi kerak (`docs/security-audit.md`, C3).
 - **Avtomatik yangilanish** perMachine'да GPO orqali (MSI redeploy) boshqariladi, agent o'zini
