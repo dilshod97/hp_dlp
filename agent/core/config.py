@@ -77,6 +77,10 @@ _DEFAULTS = {
     "full_name": "",
     "poll_interval_sec": 5,
     "screenshot_interval_sec": 60,
+    # Tarmoq yukini yengillashtirish: skrinshot o'lchami/sifatini pasaytirish trafikni ~2 barobar
+    # kamaytiradi (dalil baribir o'qiladigan bo'lib qoladi). Adminkadan/config.json dan sozlanadi.
+    "screenshot_max_width": 1366,
+    "screenshot_quality": 60,
     "enabled_collectors": [
         "active_window", "keyboard", "usb", "printer", "software",
         "clipboard", "file_monitor", "web", "telegram", "files", "screenshot", "process", "session",
@@ -91,6 +95,8 @@ class Config:
     full_name: str = ""
     poll_interval_sec: int = 5
     screenshot_interval_sec: int = 60
+    screenshot_max_width: int = 1366
+    screenshot_quality: int = 60
     enabled_collectors: list[str] = field(default_factory=lambda: ["active_window", "screenshot"])
     agent_uid: str = ""
     hostname: str = ""
@@ -140,7 +146,7 @@ def load_config(path: str | None = None) -> Config:
 
     Docker/konteynerda config.json bo'lmasa, faqat env orqali ham ishlashi mumkin:
       HP_SERVER_URL, HP_API_KEY, HP_FULL_NAME, HP_COLLECTORS (vergul bilan),
-      HP_POLL_INTERVAL_SEC, HP_SCREENSHOT_INTERVAL_SEC
+      HP_POLL_INTERVAL_SEC, HP_SCREENSHOT_INTERVAL_SEC, HP_SCREENSHOT_MAX_WIDTH, HP_SCREENSHOT_QUALITY
     """
     # config.json ni topish: argumentdagi yo'l -> HP_CONFIG env -> exe yoni -> state dir
     candidates = [
@@ -179,6 +185,8 @@ def load_config(path: str | None = None) -> Config:
         full_name=os.getenv("HP_FULL_NAME") or data.get("full_name", ""),
         poll_interval_sec=int(os.getenv("HP_POLL_INTERVAL_SEC") or data.get("poll_interval_sec", 5)),
         screenshot_interval_sec=int(os.getenv("HP_SCREENSHOT_INTERVAL_SEC") or data.get("screenshot_interval_sec", 60)),
+        screenshot_max_width=int(os.getenv("HP_SCREENSHOT_MAX_WIDTH") or data.get("screenshot_max_width", 1366)),
+        screenshot_quality=int(os.getenv("HP_SCREENSHOT_QUALITY") or data.get("screenshot_quality", 60)),
         enabled_collectors=collectors,
         agent_uid=_load_or_create_uid(),
         hostname=socket.gethostname(),

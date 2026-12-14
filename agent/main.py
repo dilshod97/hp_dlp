@@ -80,7 +80,8 @@ def main() -> None:
         marker.clear()
         return  # qayta ishga tushmoqda
 
-    collectors, screenshot, file_providers = build_collectors(cfg.enabled_collectors)
+    collectors, screenshot, file_providers = build_collectors(
+        cfg.enabled_collectors, cfg.screenshot_max_width, cfg.screenshot_quality)
 
     # Jonli kuzatuv (skrinshot yoqilgan bo'lsa) + masofadan bloklash (har doim)
     from core.live import LiveStreamer

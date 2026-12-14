@@ -58,7 +58,8 @@ def _make(name: str) -> Collector | None:
     return cls() if cls else None
 
 
-def build_collectors(enabled: list[str]) -> tuple[list[Collector], ScreenshotProvider | None, list[FileProvider]]:
+def build_collectors(enabled: list[str], shot_max_width: int = 1366,
+                     shot_quality: int = 60) -> tuple[list[Collector], ScreenshotProvider | None, list[FileProvider]]:
     collectors: list[Collector] = []
     for name in enabled:
         if name in _COLLECTOR_NAMES:
@@ -66,7 +67,7 @@ def build_collectors(enabled: list[str]) -> tuple[list[Collector], ScreenshotPro
             if inst:
                 collectors.append(inst)
 
-    screenshot = MssScreenshot() if "screenshot" in enabled else None
+    screenshot = MssScreenshot(max_width=shot_max_width, quality=shot_quality) if "screenshot" in enabled else None
 
     # Fayl provayderlari: papka/USB kuzatuvi + clipboard orqali nusxalangan fayl/rasm.
     # Ikkisi ham send_file orqali yuboradi, shuning uchun "files" bilan birga yoqiladi.

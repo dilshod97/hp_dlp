@@ -13,7 +13,9 @@ import requests
 
 log = logging.getLogger("agent.live")
 
-IDLE_POLL_SEC = 3.0
+# Admin jonli kuzatmaganда server "kuzatuv kerakmi?" so'rovi shu oraliqда (bo'sh so'rovlar kam bo'lsin).
+# Kuzatuv boshlansa ~shu qadar kechikadi — maqbul. Yukни yengillashtirish uchun 3s dan 8s ga oshirildi.
+IDLE_POLL_SEC = 8.0
 
 
 class LiveStreamer:

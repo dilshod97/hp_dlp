@@ -4,5 +4,7 @@
   "full_name": "Sinov foydalanuvchi",
   "poll_interval_sec": 5,
   "screenshot_interval_sec": 60,
+  "screenshot_max_width": 1366,
+  "screenshot_quality": 60,
   "enabled_collectors": ["active_window", "keyboard", "usb", "printer", "software", "clipboard", "file_monitor", "web", "telegram", "files", "screenshot", "process", "session"]
 }
