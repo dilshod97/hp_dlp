@@ -70,7 +70,8 @@ def live_config(agent_uid: str = Query(..., max_length=128), session: Session = 
     # "control" — masofadan bloklash holati (shu so'rov orqali har ~3 s da yetkaziladi)
     control = control_state(agent)
     pol = session.exec(select(Policy)).first()
-    control["block_usb"] = bool(pol and pol.block_usb)   # DLP siyosati: USB'ga yozishni to'sish (guard)
+    # USB'ga yozishni to'sish: global DLP siyosati YOKI shu kompyuter uchun alohida belgilangan (lock_usb)
+    control["block_usb"] = bool((pol and pol.block_usb) or agent.lock_usb)
     return {"active": active, "interval_ms": FRAME_INTERVAL_MS, "max_width": MAX_WIDTH, "quality": QUALITY,
             "control": control}
 

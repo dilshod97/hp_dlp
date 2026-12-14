@@ -165,6 +165,13 @@ export function Agents({ role }) {
     if (!window.confirm(t("{h} kompyuterini blokdan chiqarasizmi?", { h: a.hostname }))) return;
     try { await api.unlockAgent(a.id); reload(); } catch { /* */ }
   }
+  async function toggleUsb(a) {
+    const on = !a.lock_usb;
+    const msg = on ? t("{h}: USB (olib yuriladigan disk) yozuvini bloklaysizmi?", { h: a.hostname })
+                   : t("{h}: USB blokini ochasizmi?", { h: a.hostname });
+    if (!window.confirm(msg)) return;
+    try { await api.usbBlockAgent(a.id, on); reload(); } catch { /* */ }
+  }
   const holders = (a) => employees.filter((e) => e.devices.some((d) => d.agent_id === a.id));
   const [q, setQ] = useState("");
   const name = (a) => a.display_name || a.full_name || a.hostname;
@@ -200,6 +207,9 @@ export function Agents({ role }) {
                     {(a.lock_screen || a.lock_isolate)
                       ? <button className="mini" onClick={() => unlock(a)}>🔓 {t("Ochish")}</button>
                       : <button className="mini danger" onClick={() => setLocking(a)}>🔒 {t("Bloklash")}</button>}{" "}
+                    <button className={`mini ${a.lock_usb ? "danger" : ""}`} onClick={() => toggleUsb(a)}
+                      title={t("Olib yuriladigan disklarga (USB) yozishni to'sish")}>
+                      {a.lock_usb ? `🚫 ${t("USB ochish")}` : `🔌 ${t("USB bloklash")}`}</button>{" "}
                     <button className="mini" onClick={() => setMoving(a)} title={t("Kompyuter boshqa xodimga o'tdi")}>{t("O'tkazish")}</button>{" "}
                     <button className="mini" onClick={() => setEditing(a)}>{t("Tahrirlash")}</button></td>}
                 </tr>

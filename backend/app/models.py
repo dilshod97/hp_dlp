@@ -32,6 +32,7 @@ class Agent(SQLModel, table=True):
     lock_seq: int = 0                                 # har bloklashda +1 (agent oflayn kod bilan ochganini ajratish)
     lock_code_hash: Optional[str] = None              # bir martalik ochish kodi xeshi (kodning o'zi saqlanmaydi)
     lock_applied_at: Optional[datetime] = None        # agent bloklashni qo'llaganini tasdiqlagan vaqt
+    lock_usb: bool = False                             # shu kompyuter uchun alohida USB bloklash (global siyosatdan tashqari)
     # Agent diskdagi navbatining davri va oxirgi qabul qilingan raqami (takror/yo'qolgan yozuvni aniqlash)
     q_epoch: Optional[str] = None
     q_last: int = 0

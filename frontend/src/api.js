@@ -59,6 +59,7 @@ export const api = {
   agentAssignments: (id) => req(`/api/v1/agents/${id}/assignments`),
   lockAgent: (id, body) => req(`/api/v1/agents/${id}/lock`, { method: "POST", body }),
   unlockAgent: (id) => req(`/api/v1/agents/${id}/unlock`, { method: "POST" }),
+  usbBlockAgent: (id, on) => req(`/api/v1/agents/${id}/usb-block`, { method: "POST", body: { on } }),
   transferAgent: (id, body) => req(`/api/v1/agents/${id}/transfer`, { method: "POST", body }),
   // Jonli kuzatuv: start (har 10 s yangilanadi), kadr (204 = yangi kadr yo'q), stop
   liveStart: (agentId) => req(`/api/v1/live/${agentId}/start`, { method: "POST" }),

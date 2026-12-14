@@ -84,6 +84,29 @@ def unlock_agent(agent_id: int, request: Request, ctx: dict = Depends(require_ro
     return {"ok": True}
 
 
+class UsbBlockIn(BaseModel):
+    on: bool = True
+
+
+@router.post("/agents/{agent_id}/usb-block")
+def usb_block_agent(agent_id: int, payload: UsbBlockIn, request: Request,
+                    ctx: dict = Depends(require_role("admin")), session: Session = Depends(get_session)):
+    """Shu kompyuter uchun alohida USB (olib yuriladigan disk) yozuvini bloklash/ochish.
+
+    Global DLP siyosati (block_usb) BILAN birlashtiriladi: ikkalasidan biri yoqilsa — bloklanadi.
+    Ekran blokidan farqli — ochish kodi kerak emas, bu faqat USB yozuvini to'sadi.
+    """
+    agent = session.get(Agent, agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Qurilma topilmadi")
+    agent.lock_usb = bool(payload.on)
+    session.add(agent)
+    record(session, ctx["u"], "agent_usb_block",
+           f"{agent.hostname}: USB {'bloklandi' if payload.on else 'ochildi'}", ip=client_ip(request))
+    session.commit()
+    return {"ok": True, "block_usb": agent.lock_usb}
+
+
 class AgentLockReport(BaseModel):
     agent_uid: str = Field(min_length=8, max_length=64)
     seq: int

@@ -160,6 +160,7 @@ class AgentOut(BaseModel):
     lock_by: Optional[str] = None
     lock_at: Optional[datetime] = None
     lock_applied_at: Optional[datetime] = None
+    lock_usb: bool = False
     last_seen: datetime
 
 

@@ -30,7 +30,7 @@ def _migrate() -> None:
         "policy": {"dedupe_minutes": "INTEGER DEFAULT 5"},
         "agent": {"last_os_user": "VARCHAR", "sysinfo": "JSON", "lock_screen": "BOOLEAN DEFAULT 0", "lock_isolate": "BOOLEAN DEFAULT 0",
                   "lock_reason": "VARCHAR", "lock_by": "VARCHAR", "lock_at": "TIMESTAMP", "lock_seq": "INTEGER DEFAULT 0",
-                  "lock_code_hash": "VARCHAR", "lock_applied_at": "TIMESTAMP",
+                  "lock_code_hash": "VARCHAR", "lock_applied_at": "TIMESTAMP", "lock_usb": "BOOLEAN DEFAULT 0",
                   "q_epoch": "VARCHAR", "q_last": "INTEGER DEFAULT 0"},
         "event": {"employee_id": "INTEGER", "os_user": "VARCHAR"},
         "detection": {"employee_id": "INTEGER"},
