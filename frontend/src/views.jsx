@@ -1167,7 +1167,7 @@ export function PolicyView({ role }) {
   async function save() {
     setBusy(true); setSaved(false);
     try {
-      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, watermark: p.watermark, retention_days: Number(ret), dedupe_minutes: Number(dd) });
+      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, watermark: p.watermark, watermark_opacity: Number(p.watermark_opacity ?? 5), watermark_color: p.watermark_color || "#9aa0a0", retention_days: Number(ret), dedupe_minutes: Number(dd) });
       setP(upd); setSaved(true);
     } catch { /* */ } finally { setBusy(false); }
   }
@@ -1191,7 +1191,19 @@ export function PolicyView({ role }) {
         <label className="chk"><input type="checkbox" checked={p.detect_cards} disabled={!canEdit} onChange={() => toggle("detect_cards")} /> {t("Bank karta raqamlarini aniqlash")}</label>
         <label className="chk"><input type="checkbox" checked={p.detect_passport} disabled={!canEdit} onChange={() => toggle("detect_passport")} /> {t("Pasport raqamlarini aniqlash")}</label>
         <label className="chk"><input type="checkbox" checked={p.block_usb} disabled={!canEdit} onChange={() => toggle("block_usb")} /> {t("USB orqali chiqishni bloklash")} <span className="muted">{t("(yoqilsa, olib yuriladigan disklarga yozib bo'lmaydi — faqat o'qish)")}</span></label>
-        <label className="chk"><input type="checkbox" checked={p.watermark} disabled={!canEdit} onChange={() => toggle("watermark")} /> {t("Ekran suv belgisi")} <span className="muted">{t("(ekranga xodim ismi+vaqt xira yoziladi — telefonda suratga olishni qaytaradi)")}</span></label>
+        <label className="chk"><input type="checkbox" checked={p.watermark} disabled={!canEdit} onChange={() => toggle("watermark")} /> {t("Ekran suv belgisi")} <span className="muted">{t("(ekranga xodim ismi+vaqt yoziladi — telefonda suratga olishni qaytaradi)")}</span></label>
+        {p.watermark && <div className="wm-opts">
+          <label className="fld inline">{t("Ko'rinish")}
+            <input type="range" min="1" max="60" value={p.watermark_opacity ?? 5} disabled={!canEdit}
+              onChange={(e) => canEdit && setP({ ...p, watermark_opacity: Number(e.target.value) })} />
+            <span className="mono">{p.watermark_opacity ?? 5}%</span>
+          </label>
+          <label className="fld inline">{t("Rang")}
+            <input type="color" value={p.watermark_color || "#9aa0a0"} disabled={!canEdit}
+              onChange={(e) => canEdit && setP({ ...p, watermark_color: e.target.value })} />
+          </label>
+          <span className="muted">{t("Past % — foydalanuvchiga deyarli ko'rinmaydi, lekin ekran suratiga/telefon suratiga tushadi. Admin kuchaytirishi mumkin.")}</span>
+        </div>}
         <label className="fld">{t("Ma'lumotni saqlash muddati (kun)")}
           <input type="number" min="1" className="num" value={ret} disabled={!canEdit} onChange={(e) => { setRet(e.target.value); setSaved(false); }} />
         </label>

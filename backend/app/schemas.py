@@ -42,6 +42,8 @@ class HelloOut(BaseModel):
     latest_version: Optional[str] = None   # serverdagi eng yangi agent relizi — agent darhol yangilanadi
     enabled_collectors: list[str] = ["active_window", "keyboard", "usb", "printer", "software", "screenshot"]
     watermark: bool = False                # ekran suv belgisi yoqilganmi (DLP siyosati)
+    watermark_opacity: int = 5             # suv belgisi ko'rinishi (%)
+    watermark_color: str = "#9aa0a0"       # suv belgisi rangi
 
 
 def _clip(n: int):
@@ -209,6 +211,8 @@ class PolicyOut(BaseModel):
     detect_passport: bool
     block_usb: bool
     watermark: bool = False
+    watermark_opacity: int = 5
+    watermark_color: str = "#9aa0a0"
     retention_days: int
     dedupe_minutes: int = 5
 
@@ -219,6 +223,8 @@ class PolicyUpdate(BaseModel):
     detect_passport: Optional[bool] = None
     block_usb: Optional[bool] = None
     watermark: Optional[bool] = None
+    watermark_opacity: Optional[int] = Field(default=None, ge=1, le=60)   # ko'rinish % (1 = deyarli ko'rinmas)
+    watermark_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     retention_days: Optional[int] = Field(default=None, ge=7, le=3650)   # 0/salbiy -> hammasi o'chib ketardi
     dedupe_minutes: Optional[int] = Field(default=None, ge=0, le=1440)   # 0 = vaqt bo'yicha takror tekshirilmaydi
 

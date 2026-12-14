@@ -116,10 +116,14 @@ def main() -> None:
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
 
-    def _wm_spawn() -> None:
+    _wm_sig = {"v": None}
+
+    def _wm_spawn(alpha: float, color: str) -> None:
         env = {k: v for k, v in _os.environ.items() if not k.startswith(("_MEI", "_PYI"))}
         env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
         env["HP_WM_TEXT"] = _wm_text
+        env["HP_WM_ALPHA"] = str(alpha)
+        env["HP_WM_COLOR"] = color
         _sp.Popen([_sys.executable, "--watermark"], env=env, close_fds=True,
                   creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 
@@ -128,11 +132,15 @@ def main() -> None:
             return
         try:
             want = bool(client.policy.get("watermark"))
-            running = _wm_running()
-            if want and not running:
-                _wm_spawn()
-            elif not want and running:
-                _wm_kill()
+            op = int(client.policy.get("watermark_opacity") or 5)
+            color = client.policy.get("watermark_color") or "#9aa0a0"
+            sig = (want, op, color)
+            if sig == _wm_sig["v"] and _wm_running() == want:
+                return
+            _wm_sig["v"] = sig
+            _wm_kill()                          # sozlama o'zgargan bo'lsa eski oynani yopamiz
+            if want:
+                _wm_spawn(op / 100.0, color)    # % -> 0..1
         except Exception as e:  # noqa: BLE001
             log.error("suv belgisi xatosi: %s", e)
 
@@ -241,7 +249,9 @@ if __name__ == "__main__":
     if "--watermark" in sys.argv:        # alohida jarayon: ekran suv belgisi oynasi (agent boshqaradi)
         try:
             from core.watermark import run_watermark
-            run_watermark(os.environ.get("HP_WM_TEXT", "HP DLP"))
+            run_watermark(os.environ.get("HP_WM_TEXT", "HP DLP"),
+                          alpha=float(os.environ.get("HP_WM_ALPHA", "0.05")),
+                          color=os.environ.get("HP_WM_COLOR", "#9aa0a0"))
         except Exception:  # noqa: BLE001 — xato faqat logga, foydalanuvchiga oyna ko'rsatilmaydi
             log.exception("Suv belgisi xatosi")
         sys.exit(0)

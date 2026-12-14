@@ -414,3 +414,8 @@ td.nowrap{white-space:nowrap}
 .devinfo{font-size:12px;max-width:240px}
 .devinfo .sub{font-size:11px}
 .warn-text{color:var(--warn);font-weight:600}
+
+.wm-opts { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 2px 0 10px 26px; }
+.wm-opts .fld.inline { flex-direction: row; align-items: center; gap: 8px; margin: 0; }
+.wm-opts input[type=range] { width: 160px; }
+.wm-opts input[type=color] { width: 40px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; }

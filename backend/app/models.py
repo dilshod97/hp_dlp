@@ -127,6 +127,8 @@ class Policy(SQLModel, table=True):
     detect_passport: bool = True
     block_usb: bool = False          # olib yuriladigan disklarga yozishni to'sish (agent/guard: WriteProtect)
     watermark: bool = False          # ekran suv belgisi (xodim ismi+vaqt) — suratga olib chiqishni qaytaradi
+    watermark_opacity: int = 5       # suv belgisi ko'rinishi (%): past = deyarli ko'rinmas, admin kuchaytira oladi
+    watermark_color: str = "#9aa0a0" # suv belgisi matni rangi (hex)
     retention_days: int = 90         # ma'lumotni qancha saqlash
     dedupe_minutes: int = 5          # shu oraliqda aynan bir xil ma'lumot (fayl harakati, bufer, ekran) qayta saqlanmaydi
     updated_at: datetime = Field(default_factory=utcnow)

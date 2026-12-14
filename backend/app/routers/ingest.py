@@ -206,9 +206,11 @@ def hello(payload: HelloIn, session: Session = Depends(get_session)):
     session.commit()
     from .updates import _latest
     rel = _latest(session)
+    pol = _policy(session)
     return HelloOut(agent_id=agent.id, dedupe_sec=_dedupe_window(session) or 300,
                     latest_version=rel.version if rel else None,
-                    watermark=bool(_policy(session).watermark))
+                    watermark=bool(pol.watermark), watermark_opacity=int(pol.watermark_opacity or 5),
+                    watermark_color=pol.watermark_color or "#9aa0a0")
 
 
 @router.post("/events")

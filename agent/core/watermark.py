@@ -24,11 +24,16 @@ _WS_EX_NOACTIVATE = 0x08000000      # fokusni o'g'irlamaydi
 _KEY = "#010101"                    # shu rang to'liq shaffof (click-through) bo'ladi
 
 
-def run_watermark(text: str) -> None:
-    """Suv belgisi oynasini chizadi (bloklovchi — alohida jarayonda chaqiriladi)."""
+def run_watermark(text: str, alpha: float = 0.05, color: str = "#9aa0a0") -> None:
+    """Suv belgisi oynasini chizadi (bloklovchi — alohida jarayonda chaqiriladi).
+
+    alpha — ko'rinish (0..1): past = foydalanuvchiga deyarli ko'rinmas, lekin ekran suratida/suratda qoladi.
+            admin panelдан (watermark_opacity %) boshqariladi. color — matn rangi (hex).
+    """
     from core.guard import single_instance
     if not single_instance("Global\\HP-DLP-Watermark"):
         return
+    alpha = min(0.6, max(0.01, float(alpha)))      # xavfsiz oraliq
     try:
         import ctypes
         import tkinter as tk
@@ -47,7 +52,7 @@ def run_watermark(text: str) -> None:
     root.attributes("-topmost", True)
     try:
         root.attributes("-transparentcolor", _KEY)     # fon shaffof + click-through
-        root.attributes("-alpha", 0.16)                # matn xira ko'rinadi
+        root.attributes("-alpha", alpha)               # ko'rinish (admin sozlaydi)
     except Exception:  # noqa: BLE001
         pass
     canvas = tk.Canvas(root, bg=_KEY, highlightthickness=0, bd=0)
@@ -61,7 +66,7 @@ def run_watermark(text: str) -> None:
         while yy < vh + step_y:
             xx = (-step_x // 2) if row % 2 else (-step_x)
             while xx < vw + step_x:
-                canvas.create_text(xx, yy, text=label, fill="#a7adad",
+                canvas.create_text(xx, yy, text=label, fill=color,
                                    font=("Segoe UI", 15, "bold"), angle=30, anchor="nw")
                 xx += step_x
             yy += step_y

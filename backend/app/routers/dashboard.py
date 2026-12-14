@@ -274,7 +274,8 @@ def update_policy(payload: PolicyUpdate, ctx: dict = Depends(require_role("admin
     if p is None:
         p = Policy(id=1)
         session.add(p)
-    for field in ("keywords", "detect_cards", "detect_passport", "block_usb", "watermark", "retention_days", "dedupe_minutes"):
+    for field in ("keywords", "detect_cards", "detect_passport", "block_usb", "watermark",
+                  "watermark_opacity", "watermark_color", "retention_days", "dedupe_minutes"):
         val = getattr(payload, field)
         if val is not None:
             setattr(p, field, val)
