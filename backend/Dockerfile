@@ -1,15 +1,17 @@
-FROM python:3.11-slim
+# Debian 12 (bookworm) stable bazasi
+FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# OCR uchun tesseract va tillar (o'zbek, rus, ingliz)
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        tesseract-ocr tesseract-ocr-uzb tesseract-ocr-uzb-cyrl tesseract-ocr-rus tesseract-ocr-eng \
-    && rm -rf /var/lib/apt/lists/*
+# ESLATMA: OCR (rasmdan matn o'qish) uchun tesseract alohida o'rnatiladi. Ba'zi serverlarda
+# tashqi Debian repolari cheklangan bo'lgani uchun build vaqtida o'rnatilmaydi — backend OCR'siz
+# ham to'liq ishlaydi (app/ocr.py tesseract yo'qligida bo'sh matn qaytaradi). OCR kerak bo'lsa,
+# konteynerga keyin o'rnatiladi:
+#   docker compose exec -u root backend apt-get update && \
+#     apt-get install -y tesseract-ocr tesseract-ocr-uzb tesseract-ocr-uzb-cyrl tesseract-ocr-rus
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

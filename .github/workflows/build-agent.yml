@@ -8,9 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versiya (masalan 0.5.0)"
+        description: "Versiya (masalan 0.7.0)"
         required: true
-        default: "0.5.0"
+        default: "0.7.0"
+      server_url:
+        description: "Server manzili (agent shu yerga ulanadi, masalan http://SERVER-IP:8001)"
+        required: true
   push:
     tags: ["agent-v*"]
 
@@ -34,11 +37,18 @@ jobs:
 
       - name: config.json tayyorlash
         shell: pwsh
+        env:
+          # Kalit repoga QO'YILMAYDI — GitHub secret'dan olinadi (Settings -> Secrets -> AGENT_API_KEY).
+          AGENT_API_KEY: ${{ secrets.AGENT_API_KEY }}
+          SERVER_URL: ${{ github.event.inputs.server_url }}
         run: |
-          # config.json bo'lmasa, config.example.json dan olinadi (repo'dagi IP/kalit).
-          if (-not (Test-Path config.json)) { Copy-Item config.example.json config.json }
+          $cfg = Get-Content config.example.json -Raw | ConvertFrom-Json
+          if ($env:SERVER_URL)    { $cfg.server_url = $env:SERVER_URL }
+          if ($env:AGENT_API_KEY) { $cfg.api_key   = $env:AGENT_API_KEY }
+          $cfg | ConvertTo-Json -Depth 10 | Set-Content config.json -Encoding utf8
           # Xavfsizlik: config (server manzili, agent kaliti) CI logiga CHIQARILMAYDI
           Write-Host "config.json tayyor ($((Get-Item config.json).Length) bayt)"
+          if (-not $env:AGENT_API_KEY) { Write-Host "::warning::AGENT_API_KEY secret qo'yilmagan — namunadagi kalit ishlatildi" }
 
       - name: Exe (PyInstaller)
         run: >
