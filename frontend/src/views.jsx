@@ -1167,7 +1167,7 @@ export function PolicyView({ role }) {
   async function save() {
     setBusy(true); setSaved(false);
     try {
-      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, retention_days: Number(ret), dedupe_minutes: Number(dd) });
+      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, watermark: p.watermark, retention_days: Number(ret), dedupe_minutes: Number(dd) });
       setP(upd); setSaved(true);
     } catch { /* */ } finally { setBusy(false); }
   }
@@ -1191,6 +1191,7 @@ export function PolicyView({ role }) {
         <label className="chk"><input type="checkbox" checked={p.detect_cards} disabled={!canEdit} onChange={() => toggle("detect_cards")} /> {t("Bank karta raqamlarini aniqlash")}</label>
         <label className="chk"><input type="checkbox" checked={p.detect_passport} disabled={!canEdit} onChange={() => toggle("detect_passport")} /> {t("Pasport raqamlarini aniqlash")}</label>
         <label className="chk"><input type="checkbox" checked={p.block_usb} disabled={!canEdit} onChange={() => toggle("block_usb")} /> {t("USB orqali chiqishni bloklash")} <span className="muted">{t("(yoqilsa, olib yuriladigan disklarga yozib bo'lmaydi — faqat o'qish)")}</span></label>
+        <label className="chk"><input type="checkbox" checked={p.watermark} disabled={!canEdit} onChange={() => toggle("watermark")} /> {t("Ekran suv belgisi")} <span className="muted">{t("(ekranga xodim ismi+vaqt xira yoziladi — telefonda suratga olishni qaytaradi)")}</span></label>
         <label className="fld">{t("Ma'lumotni saqlash muddati (kun)")}
           <input type="number" min="1" className="num" value={ret} disabled={!canEdit} onChange={(e) => { setRet(e.target.value); setSaved(false); }} />
         </label>
@@ -1394,7 +1395,7 @@ const CAPS = [
   { t: "Veb sahifa mazmuni (kengaytma)", s: "plan" },
   { t: "Telegram nazorati (Desktop, UIA — best-effort)", s: "ok" },
   { t: "E-mail mazmuni (webmail, kengaytma)", s: "plan" },
-  { t: "Ekran suv belgisi", s: "plan" },
+  { t: "Ekran suv belgisi", s: "ok" },
 ];
 const CAP_LABEL = { ok: "Tayyor", plan: "Rejada" };
 

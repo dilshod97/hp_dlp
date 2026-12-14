@@ -207,7 +207,8 @@ def hello(payload: HelloIn, session: Session = Depends(get_session)):
     from .updates import _latest
     rel = _latest(session)
     return HelloOut(agent_id=agent.id, dedupe_sec=_dedupe_window(session) or 300,
-                    latest_version=rel.version if rel else None)
+                    latest_version=rel.version if rel else None,
+                    watermark=bool(_policy(session).watermark))
 
 
 @router.post("/events")

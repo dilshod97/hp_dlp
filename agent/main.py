@@ -87,6 +87,57 @@ def main() -> None:
     LiveStreamer(cfg.server_url, cfg.api_key, cfg.agent_uid, state_dir=_state_dir(),
                  allow_stream="screenshot" in cfg.enabled_collectors).start()
 
+    # Ekran suv belgisi (DLP siyosati: watermark) — alohida click-through oyna, siyosatga qarab yoqiladi.
+    # Alohida jarayon: agent o'ldirilsa ham suv belgisi qoladi; vazifa agentni qayta yoqadi (bitta nusxa — mutex).
+    import os as _os
+    import subprocess as _sp
+    import sys as _sys
+    _wm_text = f"{cfg.hostname} · {getattr(client, 'os_user', '') or cfg.full_name or cfg.agent_uid[:8]}"
+
+    def _wm_running() -> bool:
+        try:
+            import psutil
+            for p in psutil.process_iter(["cmdline"]):
+                try:
+                    if "--watermark" in (p.info["cmdline"] or []):
+                        return True
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    pass
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+    def _wm_kill() -> None:
+        import psutil
+        for p in psutil.process_iter(["cmdline"]):
+            try:
+                if "--watermark" in (p.info["cmdline"] or []):
+                    p.terminate()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+
+    def _wm_spawn() -> None:
+        env = {k: v for k, v in _os.environ.items() if not k.startswith(("_MEI", "_PYI"))}
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        env["HP_WM_TEXT"] = _wm_text
+        _sp.Popen([_sys.executable, "--watermark"], env=env, close_fds=True,
+                  creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+
+    def reconcile_watermark() -> None:
+        if platform.system() != "Windows":
+            return
+        try:
+            want = bool(client.policy.get("watermark"))
+            running = _wm_running()
+            if want and not running:
+                _wm_spawn()
+            elif not want and running:
+                _wm_kill()
+        except Exception as e:  # noqa: BLE001
+            log.error("suv belgisi xatosi: %s", e)
+
+    reconcile_watermark()
+
     # Fayl tanlash/yuklash oynasini aniqlovchi + idle (faqat Windows)
     dialog_detector = None
     idle_fn = lambda: 0.0  # noqa: E731 — Windows bo'lmasa har doim "faol"
@@ -162,6 +213,7 @@ def main() -> None:
                 client.hello(cfg.hostname, cfg.full_name, os_name,
                             ip_address=cfg.ip_address or None, agent_version=VERSION)
                 last_hello = now
+                reconcile_watermark()   # siyosat o'zgargan bo'lsa — suv belgisini yoqadi/o'chiradi
                 latest = client.policy.get("latest_version") or ""
                 if registered and latest and updater._ver_tuple(latest) > updater._ver_tuple(VERSION):
                     last_update_check = now
@@ -184,7 +236,15 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    import os
     import sys
+    if "--watermark" in sys.argv:        # alohida jarayon: ekran suv belgisi oynasi (agent boshqaradi)
+        try:
+            from core.watermark import run_watermark
+            run_watermark(os.environ.get("HP_WM_TEXT", "HP DLP"))
+        except Exception:  # noqa: BLE001 — xato faqat logga, foydalanuvchiga oyna ko'rsatilmaydi
+            log.exception("Suv belgisi xatosi")
+        sys.exit(0)
     if "--isolate-off" in sys.argv:      # favqulodda: tarmoqdan ajratish + USB blokini qo'lda bekor qilish
         from core.isolate import isolate_off, usb_block_off
         print(isolate_off())

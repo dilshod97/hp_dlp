@@ -181,3 +181,14 @@ def test_hello_sysinfo_and_latest_version(client, admin):
     si = a["sysinfo"]
     assert si["cpu"] == "Intel Core i7" and si["cores"] == 8 and si["ips"] == ["10.0.0.5"]
     assert "evil" not in si and len(si["serial"]) == 200 and "uptime_h" not in si
+
+
+def test_policy_watermark_in_hello(client, admin):
+    """DLP siyosati watermark -> hello javobida (agent shunga qarab suv belgisini yoqadi)."""
+    r = client.post("/api/v1/ingest/hello", headers=AGENT, json={"agent_uid": "wm-agent-0001", "hostname": "PC-WM"})
+    assert r.json().get("watermark") is False
+    assert client.put("/api/v1/policy", headers=admin, json={"watermark": True}).status_code == 200
+    assert client.get("/api/v1/policy", headers=admin).json()["watermark"] is True
+    r = client.post("/api/v1/ingest/hello", headers=AGENT, json={"agent_uid": "wm-agent-0001", "hostname": "PC-WM"})
+    assert r.json().get("watermark") is True
+    client.put("/api/v1/policy", headers=admin, json={"watermark": False})

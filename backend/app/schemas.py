@@ -41,6 +41,7 @@ class HelloOut(BaseModel):
     dedupe_sec: int = 300            # agent: o'zgarmagan ekranni shu oraliqda bir marta yuboradi
     latest_version: Optional[str] = None   # serverdagi eng yangi agent relizi — agent darhol yangilanadi
     enabled_collectors: list[str] = ["active_window", "keyboard", "usb", "printer", "software", "screenshot"]
+    watermark: bool = False                # ekran suv belgisi yoqilganmi (DLP siyosati)
 
 
 def _clip(n: int):
@@ -207,6 +208,7 @@ class PolicyOut(BaseModel):
     detect_cards: bool
     detect_passport: bool
     block_usb: bool
+    watermark: bool = False
     retention_days: int
     dedupe_minutes: int = 5
 
@@ -216,6 +218,7 @@ class PolicyUpdate(BaseModel):
     detect_cards: Optional[bool] = None
     detect_passport: Optional[bool] = None
     block_usb: Optional[bool] = None
+    watermark: Optional[bool] = None
     retention_days: Optional[int] = Field(default=None, ge=7, le=3650)   # 0/salbiy -> hammasi o'chib ketardi
     dedupe_minutes: Optional[int] = Field(default=None, ge=0, le=1440)   # 0 = vaqt bo'yicha takror tekshirilmaydi
 

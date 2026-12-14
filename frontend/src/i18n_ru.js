@@ -290,6 +290,7 @@ export default {
   "Telegram nazorati (Desktop, UIA — best-effort)": "Контроль Telegram (Desktop, UIA — частично)",
   "E-mail mazmuni (webmail, kengaytma)": "Содержимое e-mail (webmail, расширение)",
   "Ekran suv belgisi": "Водяной знак на экране",
+  "(ekranga xodim ismi+vaqt xira yoziladi — telefonda suratga olishni qaytaradi)": "(на экране бледно отображается имя сотрудника и время — сдерживает съёмку на телефон)",
   "Hozirgi foydalanuvchi:": "Текущий пользователь:",
   "To'liq rol boshqaruvi — Bosqich 4.": "Полное управление ролями — этап 4.",
   "Rollar (reja)": "Роли (план)",
