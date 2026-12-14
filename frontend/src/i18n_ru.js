@@ -214,6 +214,8 @@ export default {
   "{h}: USB blokini ochasizmi?": "{h}: разблокировать запись на USB?",
   "(enforcement — keyingi bosqich)": "(блокировка — следующий этап)",
   "(yoqilsa, olib yuriladigan disklarga yozib bo'lmaydi — faqat o'qish)": "(если включено, на съёмные диски нельзя записывать — только чтение)",
+  "Fayl ichini o'qish (OCR) hajm chegarasi (MB)": "Ограничение размера для чтения файлов (OCR), МБ",
+  "Faqat shu hajmgacha bo'lgan rasm/skan fayllar ichidagi matn o'qiladi (katta fayllar serverni sekinlashtirmaydi). 0 — o'chiq.": "Текст распознаётся только в изображениях/сканах до этого размера (крупные файлы не замедляют сервер). 0 — отключено.",
   "Ma'lumotni saqlash muddati (kun)": "Срок хранения данных (дней)",
   "Saqlandi ✓": "Сохранено ✓",
   "Ma'lumotni tozalash": "Очистка данных",

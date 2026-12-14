@@ -1156,18 +1156,19 @@ export function PolicyView({ role }) {
   const [kw, setKw] = useState("");
   const [ret, setRet] = useState(90);
   const [dd, setDd] = useState(5);
+  const [ocr, setOcr] = useState(2);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cleanMsg, setCleanMsg] = useState("");
   useEffect(() => {
-    api.getPolicy().then((pol) => { setP(pol); setKw(pol.keywords); setRet(pol.retention_days); setDd(pol.dedupe_minutes ?? 5); }).catch(() => {});
+    api.getPolicy().then((pol) => { setP(pol); setKw(pol.keywords); setRet(pol.retention_days); setDd(pol.dedupe_minutes ?? 5); setOcr(pol.ocr_max_mb ?? 2); }).catch(() => {});
   }, []);
   if (!p) return <Panel><Empty>{t("Yuklanmoqda...")}</Empty></Panel>;
 
   async function save() {
     setBusy(true); setSaved(false);
     try {
-      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, watermark: p.watermark, watermark_opacity: Number(p.watermark_opacity ?? 5), watermark_color: p.watermark_color || "#9aa0a0", retention_days: Number(ret), dedupe_minutes: Number(dd) });
+      const upd = await api.updatePolicy({ keywords: kw, detect_cards: p.detect_cards, detect_passport: p.detect_passport, block_usb: p.block_usb, watermark: p.watermark, watermark_opacity: Number(p.watermark_opacity ?? 5), watermark_color: p.watermark_color || "#9aa0a0", ocr_max_mb: Number(ocr), retention_days: Number(ret), dedupe_minutes: Number(dd) });
       setP(upd); setSaved(true);
     } catch { /* */ } finally { setBusy(false); }
   }
@@ -1204,6 +1205,10 @@ export function PolicyView({ role }) {
           </label>
           <span className="muted">{t("Past % — foydalanuvchiga deyarli ko'rinmaydi, lekin ekran suratiga/telefon suratiga tushadi. Admin kuchaytirishi mumkin.")}</span>
         </div>}
+        <label className="fld">{t("Fayl ichini o'qish (OCR) hajm chegarasi (MB)")}
+          <input type="number" min="0" max="100" className="num" value={ocr} disabled={!canEdit} onChange={(e) => { setOcr(e.target.value); setSaved(false); }} />
+          <span className="muted small">{t("Faqat shu hajmgacha bo'lgan rasm/skan fayllar ichidagi matn o'qiladi (katta fayllar serverni sekinlashtirmaydi). 0 — o'chiq.")}</span>
+        </label>
         <label className="fld">{t("Ma'lumotni saqlash muddati (kun)")}
           <input type="number" min="1" className="num" value={ret} disabled={!canEdit} onChange={(e) => { setRet(e.target.value); setSaved(false); }} />
         </label>

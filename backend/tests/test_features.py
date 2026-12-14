@@ -192,3 +192,21 @@ def test_policy_watermark_in_hello(client, admin):
     r = client.post("/api/v1/ingest/hello", headers=AGENT, json={"agent_uid": "wm-agent-0001", "hostname": "PC-WM"})
     assert r.json().get("watermark") is True
     client.put("/api/v1/policy", headers=admin, json={"watermark": False})
+
+
+def test_policy_ocr_max_mb(client, admin):
+    """OCR hajm chegarasi siyosatda saqlanadi va chegaradan tashqari qiymat rad etiladi."""
+    assert client.get("/api/v1/policy", headers=admin).json()["ocr_max_mb"] == 2   # standart
+    assert client.put("/api/v1/policy", headers=admin, json={"ocr_max_mb": 5}).status_code == 200
+    assert client.get("/api/v1/policy", headers=admin).json()["ocr_max_mb"] == 5
+    assert client.put("/api/v1/policy", headers=admin, json={"ocr_max_mb": 0}).status_code == 200   # 0 = OCR o'chiq
+    assert client.put("/api/v1/policy", headers=admin, json={"ocr_max_mb": 999}).status_code == 422  # chegaradan tashqari
+    client.put("/api/v1/policy", headers=admin, json={"ocr_max_mb": 2})
+
+
+def test_extract_respects_ocr_limit():
+    """extract_document: hajm chegarasidan katta rasm OCR qilinmaydi, matnli fayl har doim o'qiladi."""
+    from app.extract import extract_document
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 2000
+    assert extract_document(jpeg, "a.jpg", "image/jpeg", 10) == ("", "")          # 2KB > 10B -> OCR yo'q
+    assert extract_document(b"maxfiy", "a.txt", "text/plain", 0)[0] == "maxfiy"   # matn limitdan qat'i nazar

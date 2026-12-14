@@ -107,7 +107,7 @@ def _rtf(s: str) -> str:
     return s
 
 
-def _pdf(data: bytes) -> tuple[str, str]:
+def _pdf(data: bytes, ocr_ok: bool = True) -> tuple[str, str]:
     text, pages = "", 0
     try:
         from pypdf import PdfReader
@@ -120,6 +120,8 @@ def _pdf(data: bytes) -> tuple[str, str]:
     # Har sahifaga o'rtacha kamida 10 ta belgi bo'lsa — matnli PDF; aks holda skan (OCR)
     if len(re.sub(r"\s", "", text)) >= 10 * max(1, min(pages, 5)):
         return text, "pdf"
+    if not ocr_ok:                                    # fayl hajmi chegaradan katta — OCR qilinmaydi
+        return text, "pdf" if text.strip() else ""
     try:
         import pypdfium2 as pdfium
         doc = pdfium.PdfDocument(data)
@@ -147,10 +149,18 @@ def _legacy(data: bytes) -> str:
     return "\n".join(parts)
 
 
-def extract_document(data: bytes, filename: str, mime: str | None = None) -> tuple[str, str]:
-    """Fayl baytlaridan matn chiqaradi. (matn, usul)."""
+def extract_document(data: bytes, filename: str, mime: str | None = None,
+                     ocr_max_bytes: int | None = None) -> tuple[str, str]:
+    """Fayl baytlaridan matn chiqaradi. (matn, usul).
+
+    ocr_max_bytes — OCR (rasm/skan PDF) uchun fayl hajmi chegarasi (bayt):
+      None  -> cheklovsiz (har doim OCR);
+      0     -> OCR o'chiq (hech qachon OCR qilinmaydi);
+      N > 0 -> faqat hajmi <= N bo'lgan fayllar OCR qilinadi (katta fayllarda sekinlashmaydi).
+    """
     if not data:
         return "", ""
+    ocr_ok = ocr_max_bytes is None or (ocr_max_bytes > 0 and len(data) <= ocr_max_bytes)
     ext = _ext(filename)
     try:
         if ext == ".rtf":
@@ -173,10 +183,10 @@ def extract_document(data: bytes, filename: str, mime: str | None = None) -> tup
                     return _clean(_odf(z)), "odf"
             return "", ""
         if data[:5] == b"%PDF-" or ext == ".pdf":
-            text, method = _pdf(data)
+            text, method = _pdf(data, ocr_ok)
             return _clean(text), method
         if is_image(mime, filename):
-            text = ocr_bytes(data)
+            text = ocr_bytes(data) if ocr_ok else ""
             return (_clean(text), "ocr") if text else ("", "")
         if ext in (".doc", ".xls", ".ppt") or data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
             return _clean(_legacy(data)), "legacy"

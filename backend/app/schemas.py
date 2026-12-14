@@ -213,6 +213,7 @@ class PolicyOut(BaseModel):
     watermark: bool = False
     watermark_opacity: int = 5
     watermark_color: str = "#9aa0a0"
+    ocr_max_mb: int = 2
     retention_days: int
     dedupe_minutes: int = 5
 
@@ -225,6 +226,7 @@ class PolicyUpdate(BaseModel):
     watermark: Optional[bool] = None
     watermark_opacity: Optional[int] = Field(default=None, ge=1, le=60)   # ko'rinish % (1 = deyarli ko'rinmas)
     watermark_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    ocr_max_mb: Optional[int] = Field(default=None, ge=0, le=100)         # 0 = OCR o'chiq; N = shu MB gacha fayllar OCR qilinadi
     retention_days: Optional[int] = Field(default=None, ge=7, le=3650)   # 0/salbiy -> hammasi o'chib ketardi
     dedupe_minutes: Optional[int] = Field(default=None, ge=0, le=1440)   # 0 = vaqt bo'yicha takror tekshirilmaydi
 

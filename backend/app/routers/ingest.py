@@ -386,7 +386,10 @@ async def ingest_file(
             out.write(content)
         rel_path = f"files/{safe_name}"
         # Hujjat ichidagi matn: txt/docx/xlsx/pptx/pdf, skan PDF va rasmlar — OCR orqali.
-        doc_text, method = await run_in_threadpool(extract_document, content, base, file.content_type)
+        # OCR faqat siyosatdagi hajmgacha (katta fayl serverni sekinlashtirmasin); 0 = OCR o'chiq.
+        _om = _policy(session).ocr_max_mb
+        _ocr_max = None if _om is None else _om * 1024 * 1024
+        doc_text, method = await run_in_threadpool(extract_document, content, base, file.content_type, _ocr_max)
     # DLP har harakat uchun tekshiriladi (siyosat o'zgargan bo'lishi mumkin)
     matches = _scan(session, doc_text) if doc_text else []
     via_ocr = method in ("ocr", "ocr-pdf")

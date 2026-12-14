@@ -129,6 +129,7 @@ class Policy(SQLModel, table=True):
     watermark: bool = False          # ekran suv belgisi (xodim ismi+vaqt) — suratga olib chiqishni qaytaradi
     watermark_opacity: int = 5       # suv belgisi ko'rinishi (%): past = deyarli ko'rinmas, admin kuchaytira oladi
     watermark_color: str = "#9aa0a0" # suv belgisi matni rangi (hex)
+    ocr_max_mb: int = 2              # faqat shu hajmgacha (MB) fayllar OCR qilinadi (katta fayl sekinlashtirmasin); 0 = OCR o'chiq
     retention_days: int = 90         # ma'lumotni qancha saqlash
     dedupe_minutes: int = 5          # shu oraliqda aynan bir xil ma'lumot (fayl harakati, bufer, ekran) qayta saqlanmaydi
     updated_at: datetime = Field(default_factory=utcnow)

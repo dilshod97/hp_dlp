@@ -275,7 +275,7 @@ def update_policy(payload: PolicyUpdate, ctx: dict = Depends(require_role("admin
         p = Policy(id=1)
         session.add(p)
     for field in ("keywords", "detect_cards", "detect_passport", "block_usb", "watermark",
-                  "watermark_opacity", "watermark_color", "retention_days", "dedupe_minutes"):
+                  "watermark_opacity", "watermark_color", "ocr_max_mb", "retention_days", "dedupe_minutes"):
         val = getattr(payload, field)
         if val is not None:
             setattr(p, field, val)
@@ -444,7 +444,9 @@ def reindex_files(limit: int = Query(300, le=5000), ctx: dict = Depends(require_
                   session: Session = Depends(get_session)):
     """Avval ushlangan (matni chiqarilmagan) fayllarni qayta o'qish: hujjat matni + DLP tekshiruvi."""
     from ..extract import extract_document
-    from .ingest import _scan
+    from .ingest import _scan, _policy
+    _om = _policy(session).ocr_max_mb
+    ocr_max_bytes = None if _om is None else _om * 1024 * 1024   # 0 -> OCR o'chiq
     rows = session.exec(select(CapturedFile).where(CapturedFile.extract_method.is_(None))
                         .order_by(CapturedFile.occurred_at.desc()).limit(limit)).all()
     done = found = 0
@@ -456,7 +458,7 @@ def reindex_files(limit: int = Query(300, le=5000), ctx: dict = Depends(require_
             f.extract_method = "missing"
             session.add(f)
             continue
-        text, method = extract_document(data, f.filename, f.mime)
+        text, method = extract_document(data, f.filename, f.mime, ocr_max_bytes)
         f.content_text, f.extract_method = (text or None), (method or "none")
         matches = _scan(session, text) if text else []
         if matches:
