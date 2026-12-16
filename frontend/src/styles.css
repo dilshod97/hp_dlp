@@ -163,6 +163,10 @@ tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 55%, transpa
 .filter { font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 9px; cursor: pointer; border: 0;
   background: none; color: var(--muted); font-family: inherit; }
 .filter.on { background: var(--accent); color: #fff; }
+/* Ustun filtri (tur, kanal, manba) — native select */
+.fsel { font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: 10px; cursor: pointer;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--border); font-family: inherit; }
+.fsel:hover { border-color: var(--accent); }
 
 /* Bars (gorizontal) */
 .bars { display: flex; flex-direction: column; gap: 10px; }

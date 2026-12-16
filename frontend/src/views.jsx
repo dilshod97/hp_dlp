@@ -56,6 +56,26 @@ const agentOptions = (agents) => [
   ...agents.map((a) => ({ value: String(a.id), label: a.display_name || a.full_name || a.hostname })),
 ];
 
+// Ro'yxatlar uchun oddiy ustun filtri (tur, kanal, manba...)
+function FilterSelect({ value, onChange, options, allLabel }) {
+  return (
+    <select className="fsel" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{allLabel}</option>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+// Hodisa turlari (filter uchun) — TYPE_LABEL'dan tarjima bilan
+const EVENT_TYPE_KEYS = ["active_window", "keyboard", "usb", "printer", "software", "process",
+  "session", "clipboard", "file_monitor", "web", "telegram", "email", "screenshot"];
+const typeOptions = () => EVENT_TYPE_KEYS.map((k) => ({ value: k, label: t(TYPE_LABEL[k] || k) }));
+// Fayl kanallari (filter uchun)
+const channelOptions = () => [
+  { value: "usb", label: "USB" }, { value: "telegram", label: "Telegram" },
+  { value: "clipboard", label: t("Bufer") }, { value: "file", label: t("Papka/Fayl") },
+  { value: "web", label: t("Veb") }, { value: "email", label: "E-mail" },
+];
+
 // ---------- Umumiy kontekst: davr filtri + svoddan ochish (drill-down) ----------
 export const AppCtx = createContext(null);
 const NOOP_CTX = { period: null, pq: {}, pk: "", amap: {}, emap: {}, employees: [], employeeOfAgent: () => null, reloadEmployees: () => {},
@@ -477,20 +497,28 @@ function EventsTable({ events, amap, onOpen }) {
   );
 }
 
-export function Events({ amap }) {
+export function Events({ amap, agents = [] }) {
   const { pq, pk } = useApp();
   const [sev, setSev] = useState("all");
+  const [type, setType] = useState("");
+  const [agentId, setAgentId] = useState("all");
   const [q, setQ] = useState("");
   const [qq, setQq] = useState("");
   const { items, total, page, setPage, size } = usePaged(
-    (l, o) => api.events(l, o, { ...pq, ...(sev === "all" ? {} : { severity: sev }), ...(qq ? { q: qq } : {}) }),
-    { size: 25, deps: [sev, pk, qq] },
+    (l, o) => api.events(l, o, { ...pq,
+      ...(sev === "all" ? {} : { severity: sev }),
+      ...(type ? { type } : {}),
+      ...(agentId === "all" ? {} : { agent_id: Number(agentId) }),
+      ...(qq ? { q: qq } : {}) }),
+    { size: 25, deps: [sev, type, agentId, pk, qq] },
   );
   const btn = (k, l) => <button className={`filter ${sev === k ? "on" : ""}`} onClick={() => { setSev(k); setPage(0); }}>{t(l)}</button>;
   return (
     <Panel title={t("Barcha hodisalar")} sub={t("{n} ta", { n: total })}
       right={<form className="toolbar" onSubmit={(e) => { e.preventDefault(); setQq(q.trim()); setPage(0); }}>
         <div className="filters">{btn("all", "Hammasi")}{btn("crit", "Yuqori")}{btn("warn", "O'rta")}{btn("info", "Past")}</div>
+        <FilterSelect value={type} onChange={(v) => { setType(v); setPage(0); }} options={typeOptions()} allLabel={t("Barcha turlar")} />
+        <SearchSelect options={agentOptions(agents)} value={agentId} onChange={(v) => { setAgentId(v); setPage(0); }} placeholder={t("Xodim qidirish...")} />
         <SearchBox value={q} onChange={setQ} placeholder={t("Matn, oyna, dastur... (Enter)")} />
       </form>}>
       <EventsTable events={items} amap={amap} />
@@ -522,17 +550,28 @@ function DetectionsTable({ items, amap, onOpen }) {
   );
 }
 
-export function Detections({ amap }) {
+export function Detections({ amap, agents = [] }) {
   const { pq, pk, openDetection } = useApp();
   const [kind, setKind] = useState("");
+  const [source, setSource] = useState("");
+  const [agentId, setAgentId] = useState("all");
   const { items, total, page, setPage, size } = usePaged(
-    (l, o) => api.detections(l, o, { ...pq, ...(kind ? { kind } : {}) }), { size: 25, deps: [pk, kind] });
+    (l, o) => api.detections(l, o, { ...pq,
+      ...(kind ? { kind } : {}),
+      ...(source ? { source } : {}),
+      ...(agentId === "all" ? {} : { agent_id: Number(agentId) }) }),
+    { size: 25, deps: [pk, kind, source, agentId] });
   const btn = (k, l) => <button className={`filter ${kind === k ? "on" : ""}`} onClick={() => { setKind(k); setPage(0); }}>{t(l)}</button>;
   return (
     <div className="view">
       <p className="note">{t("Siyosatda belgilangan kalit so'zlar, karta va pasport raqamlari yozishma va fayllarda (hujjat ichida va skanerlangan hujjatlarda OCR orqali ham) topilsa, shu yerda chiqadi. Qatorni bosing — manba ochiladi.")}</p>
       <Panel title={t("Maxfiy ma'lumot aniqlashlari")} sub={t("{n} ta", { n: total })}
-        right={<div className="filters">{btn("", "Hammasi")}{btn("keyword", "Kalit so'z")}{btn("card", "Karta")}{btn("passport", "Pasport")}</div>}>
+        right={<div className="toolbar">
+          <div className="filters">{btn("", "Hammasi")}{btn("keyword", "Kalit so'z")}{btn("card", "Karta")}{btn("passport", "Pasport")}</div>
+          <FilterSelect value={source} onChange={(v) => { setSource(v); setPage(0); }}
+            options={[{ value: "file", label: t("Fayl") }, { value: "event", label: t("Yozishma") }]} allLabel={t("Barcha manbalar")} />
+          <SearchSelect options={agentOptions(agents)} value={agentId} onChange={(v) => { setAgentId(v); setPage(0); }} placeholder={t("Xodim qidirish...")} />
+        </div>}>
         <DetectionsTable items={items} amap={amap} onOpen={openDetection} />
         <Pager page={page} size={size} total={total} onPage={setPage} />
       </Panel>
@@ -1068,14 +1107,17 @@ function fileOrigin(f) {
   return [appLabel(f.context_app), f.context_title].filter(Boolean).join(" · ");
 }
 
-export function Files({ amap }) {
+export function Files({ amap, agents = [] }) {
   const { pq, pk, openFile } = useApp();
   const [q, setQ] = useState("");
   const [qq, setQq] = useState("");
   const [crit, setCrit] = useState(false);
+  const [channel, setChannel] = useState("");
+  const [agentId, setAgentId] = useState("all");
   const { items, total, page, setPage, size } = usePaged(
-    (l, o) => api.files(l, o, { ...pq, ...(qq ? { q: qq } : {}), ...(crit ? { severity: "crit" } : {}) }),
-    { size: 25, deps: [pk, qq, crit] });
+    (l, o) => api.files(l, o, { ...pq, ...(qq ? { q: qq } : {}), ...(crit ? { severity: "crit" } : {}),
+      ...(channel ? { channel } : {}), ...(agentId === "all" ? {} : { agent_id: Number(agentId) }) }),
+    { size: 25, deps: [pk, qq, crit, channel, agentId] });
   return (
     <div className="view">
       <p className="note">{t("Agent orqali o'tgan (yuborilgan/qabul qilingan) fayllar: USB, Telegram, e-mail. Hujjat ichidagi matn (docx, xlsx, pdf, skanerlangan hujjat — OCR) o'qiladi va qidiruvda topiladi.")}</p>
@@ -1085,6 +1127,8 @@ export function Files({ amap }) {
             <button type="button" className={`filter ${!crit ? "on" : ""}`} onClick={() => { setCrit(false); setPage(0); }}>{t("Hammasi")}</button>
             <button type="button" className={`filter ${crit ? "on" : ""}`} onClick={() => { setCrit(true); setPage(0); }}>{t("Maxfiy")}</button>
           </div>
+          <FilterSelect value={channel} onChange={(v) => { setChannel(v); setPage(0); }} options={channelOptions()} allLabel={t("Barcha kanallar")} />
+          <SearchSelect options={agentOptions(agents)} value={agentId} onChange={(v) => { setAgentId(v); setPage(0); }} placeholder={t("Xodim qidirish...")} />
           <SearchBox value={q} onChange={setQ} placeholder={t("Fayl nomi yoki hujjat ichidan (Enter)...")} />
         </form>}>
         {items.length === 0 ? <Empty>{t("Topilmadi")}</Empty> : (
