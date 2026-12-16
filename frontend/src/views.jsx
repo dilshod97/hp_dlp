@@ -76,6 +76,28 @@ const channelOptions = () => [
   { value: "web", label: t("Veb") }, { value: "email", label: "E-mail" },
 ];
 
+// Eksport tugmalari (Excel / PDF / CSV) — joriy ko'rinishni yoki hisobotni fayl qilib yuklab olish.
+// `run(fmt)` — api.downloadExport(...) yoki api.downloadReport(...) ni chaqiradi.
+function ExportButtons({ run }) {
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  async function go(fmt) {
+    setBusy(fmt); setErr("");
+    try { await run(fmt); }
+    catch { setErr(t("Eksport qilinmadi")); setTimeout(() => setErr(""), 4000); }
+    finally { setBusy(""); }
+  }
+  return (
+    <div className="exportbtns" title={t("Yuklab olish")}>
+      <span className="exportlbl">{t("Eksport")}:</span>
+      <button type="button" className="mini" disabled={!!busy} onClick={() => go("xlsx")}>{busy === "xlsx" ? "…" : "Excel"}</button>
+      <button type="button" className="mini" disabled={!!busy} onClick={() => go("pdf")}>{busy === "pdf" ? "…" : "PDF"}</button>
+      <button type="button" className="mini" disabled={!!busy} onClick={() => go("csv")}>{busy === "csv" ? "…" : "CSV"}</button>
+      {err && <span className="err-inline">{err}</span>}
+    </div>
+  );
+}
+
 // ---------- Umumiy kontekst: davr filtri + svoddan ochish (drill-down) ----------
 export const AppCtx = createContext(null);
 const NOOP_CTX = { period: null, pq: {}, pk: "", amap: {}, emap: {}, employees: [], employeeOfAgent: () => null, reloadEmployees: () => {},
@@ -504,12 +526,13 @@ export function Events({ amap, agents = [] }) {
   const [agentId, setAgentId] = useState("all");
   const [q, setQ] = useState("");
   const [qq, setQq] = useState("");
+  const filters = { ...pq,
+    ...(sev === "all" ? {} : { severity: sev }),
+    ...(type ? { type } : {}),
+    ...(agentId === "all" ? {} : { agent_id: Number(agentId) }),
+    ...(qq ? { q: qq } : {}) };
   const { items, total, page, setPage, size } = usePaged(
-    (l, o) => api.events(l, o, { ...pq,
-      ...(sev === "all" ? {} : { severity: sev }),
-      ...(type ? { type } : {}),
-      ...(agentId === "all" ? {} : { agent_id: Number(agentId) }),
-      ...(qq ? { q: qq } : {}) }),
+    (l, o) => api.events(l, o, filters),
     { size: 25, deps: [sev, type, agentId, pk, qq] },
   );
   const btn = (k, l) => <button className={`filter ${sev === k ? "on" : ""}`} onClick={() => { setSev(k); setPage(0); }}>{t(l)}</button>;
@@ -520,6 +543,7 @@ export function Events({ amap, agents = [] }) {
         <FilterSelect value={type} onChange={(v) => { setType(v); setPage(0); }} options={typeOptions()} allLabel={t("Barcha turlar")} />
         <SearchSelect options={agentOptions(agents)} value={agentId} onChange={(v) => { setAgentId(v); setPage(0); }} placeholder={t("Xodim qidirish...")} />
         <SearchBox value={q} onChange={setQ} placeholder={t("Matn, oyna, dastur... (Enter)")} />
+        <ExportButtons run={(fmt) => api.downloadExport("events", fmt, filters)} />
       </form>}>
       <EventsTable events={items} amap={amap} />
       <Pager page={page} size={size} total={total} onPage={setPage} />
@@ -555,11 +579,12 @@ export function Detections({ amap, agents = [] }) {
   const [kind, setKind] = useState("");
   const [source, setSource] = useState("");
   const [agentId, setAgentId] = useState("all");
+  const filters = { ...pq,
+    ...(kind ? { kind } : {}),
+    ...(source ? { source } : {}),
+    ...(agentId === "all" ? {} : { agent_id: Number(agentId) }) };
   const { items, total, page, setPage, size } = usePaged(
-    (l, o) => api.detections(l, o, { ...pq,
-      ...(kind ? { kind } : {}),
-      ...(source ? { source } : {}),
-      ...(agentId === "all" ? {} : { agent_id: Number(agentId) }) }),
+    (l, o) => api.detections(l, o, filters),
     { size: 25, deps: [pk, kind, source, agentId] });
   const btn = (k, l) => <button className={`filter ${kind === k ? "on" : ""}`} onClick={() => { setKind(k); setPage(0); }}>{t(l)}</button>;
   return (
@@ -571,6 +596,7 @@ export function Detections({ amap, agents = [] }) {
           <FilterSelect value={source} onChange={(v) => { setSource(v); setPage(0); }}
             options={[{ value: "file", label: t("Fayl") }, { value: "event", label: t("Yozishma") }]} allLabel={t("Barcha manbalar")} />
           <SearchSelect options={agentOptions(agents)} value={agentId} onChange={(v) => { setAgentId(v); setPage(0); }} placeholder={t("Xodim qidirish...")} />
+          <ExportButtons run={(fmt) => api.downloadExport("detections", fmt, filters)} />
         </div>}>
         <DetectionsTable items={items} amap={amap} onOpen={openDetection} />
         <Pager page={page} size={size} total={total} onPage={setPage} />
@@ -1114,9 +1140,10 @@ export function Files({ amap, agents = [] }) {
   const [crit, setCrit] = useState(false);
   const [channel, setChannel] = useState("");
   const [agentId, setAgentId] = useState("all");
+  const filters = { ...pq, ...(qq ? { q: qq } : {}), ...(crit ? { severity: "crit" } : {}),
+    ...(channel ? { channel } : {}), ...(agentId === "all" ? {} : { agent_id: Number(agentId) }) };
   const { items, total, page, setPage, size } = usePaged(
-    (l, o) => api.files(l, o, { ...pq, ...(qq ? { q: qq } : {}), ...(crit ? { severity: "crit" } : {}),
-      ...(channel ? { channel } : {}), ...(agentId === "all" ? {} : { agent_id: Number(agentId) }) }),
+    (l, o) => api.files(l, o, filters),
     { size: 25, deps: [pk, qq, crit, channel, agentId] });
   return (
     <div className="view">
@@ -1130,6 +1157,7 @@ export function Files({ amap, agents = [] }) {
           <FilterSelect value={channel} onChange={(v) => { setChannel(v); setPage(0); }} options={channelOptions()} allLabel={t("Barcha kanallar")} />
           <SearchSelect options={agentOptions(agents)} value={agentId} onChange={(v) => { setAgentId(v); setPage(0); }} placeholder={t("Xodim qidirish...")} />
           <SearchBox value={q} onChange={setQ} placeholder={t("Fayl nomi yoki hujjat ichidan (Enter)...")} />
+          <ExportButtons run={(fmt) => api.downloadExport("files", fmt, filters)} />
         </form>}>
         {items.length === 0 ? <Empty>{t("Topilmadi")}</Empty> : (
           <div className="tbl-wrap">
@@ -1459,6 +1487,84 @@ const CAPS = [
   { t: "Ekran suv belgisi", s: "ok" },
 ];
 const CAP_LABEL = { ok: "Tayyor", plan: "Rejada" };
+
+// ---------- Hisobotlar (Ekspress / Xavf / Samaradorlik / Xodim / TOP) + eksport ----------
+const REPORT_TABS = [
+  ["express", "Ekspress"], ["risk", "Xavf"], ["productivity", "Samaradorlik"],
+  ["employee", "Xodimlar"], ["top", "TOP"],
+];
+
+function ReportTable({ table }) {
+  if (!table || !table.columns || table.columns.length === 0) return null;
+  return (
+    <div className="report-table">
+      {table.title && <h3 className="rt-title">{table.title}</h3>}
+      <div className="tbl-wrap">
+        <table>
+          <thead><tr>{table.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+          <tbody>
+            {table.rows.length === 0
+              ? <tr><td colSpan={table.columns.length}><Empty>{t("Ma'lumot yo'q")}</Empty></td></tr>
+              : table.rows.map((row, ri) => (
+                <tr key={ri}>{row.map((c, ci) => <td key={ci} className={typeof c === "number" ? "mono" : ""}>{c}</td>)}</tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function Reports() {
+  const { pq, pk, employees } = useApp();
+  const [kind, setKind] = useState("express");
+  const [employeeId, setEmployeeId] = useState("all");
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const useEmp = kind === "employee" && employeeId !== "all";
+  const extra = { ...pq, ...(useEmp ? { employee_id: Number(employeeId) } : {}) };
+  useEffect(() => {
+    let on = true;
+    setData(null); setErr("");
+    api.report(kind, extra)
+      .then((r) => { if (on) setData(r); })
+      .catch(() => { if (on) setErr(t("Hisobotni yuklab bo'lmadi")); });
+    return () => { on = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, pk, employeeId]);
+  const empOpts = [{ value: "all", label: t("Barcha xodimlar") },
+    ...employees.map((e) => ({ value: String(e.id), label: e.full_name }))];
+  return (
+    <div className="view">
+      <p className="note">{t("Davr bo'yicha tayyor hisobotlar. Istalganini Excel, PDF yoki CSV qilib yuklab olish mumkin. Davrni yuqoridagi davr tanlagichdan o'zgartiring.")}</p>
+      <div className="filters report-tabs">
+        {REPORT_TABS.map(([k, l]) => (
+          <button key={k} className={`filter ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>{t(l)}</button>
+        ))}
+      </div>
+      <Panel title={data ? data.title : t("Hisobot")} sub={data && data.subtitle}
+        right={<div className="toolbar">
+          {kind === "employee" && (
+            <SearchSelect options={empOpts} value={employeeId} onChange={setEmployeeId} placeholder={t("Bitta xodim...")} />
+          )}
+          <ExportButtons run={(fmt) => api.downloadReport(kind, fmt, extra)} />
+        </div>}>
+        {err && <Empty>{err}</Empty>}
+        {!err && !data && <Empty>{t("Yuklanmoqda...")}</Empty>}
+        {!err && data && (
+          <>
+            {data.kpis && data.kpis.length > 0 && (
+              <div className="kpis report-kpis">
+                {data.kpis.map((k, i) => <Kpi key={i} label={k.label} value={k.value} />)}
+              </div>
+            )}
+            {data.tables.map((tb, i) => <ReportTable key={i} table={tb} />)}
+          </>
+        )}
+      </Panel>
+    </div>
+  );
+}
 
 export function Capabilities() {
   const done = CAPS.filter((c) => c.s === "ok").length;

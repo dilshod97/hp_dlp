@@ -12,6 +12,11 @@ WORKDIR /app
 # konteynerga keyin o'rnatiladi:
 #   docker compose exec -u root backend apt-get update && \
 #     apt-get install -y tesseract-ocr tesseract-ocr-uzb tesseract-ocr-uzb-cyrl tesseract-ocr-rus
+#
+# PDF eksport: lotin matn (asosiy til) shriftsiz ham to'g'ri chiqadi. KIRILL matn PDF'da
+# to'g'ri chiqishi uchun Unicode shrift kerak (CSV/XLSX kirillni har doim to'g'ri saqlaydi).
+# Shriftni runtime'da o'rnatish (yoki app/fonts/DejaVuSans.ttf qilib joylash):
+#   docker compose exec -u root backend apt-get update && apt-get install -y fonts-dejavu-core
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

@@ -25,6 +25,20 @@ async function httpError(res) {
 
 const qs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
 
+// Token bilan faylni yuklab olish (eksport). Server nomini (Content-Disposition) ishlatadi, bo'lmasa fallback.
+async function blobDownload(path, fallbackName) {
+  const res = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) throw await httpError(res);
+  const cd = res.headers.get("content-disposition") || "";
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  const name = (m && decodeURIComponent(m[1])) || fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
 export const api = {
   login: async (username, password) => {
     const res = await fetch(`${BASE}/api/v1/auth/login`, {
@@ -80,6 +94,11 @@ export const api = {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
   },
+  // Hisobotlar + eksport (csv/xlsx/pdf)
+  reportKinds: () => req("/api/v1/reports"),
+  report: (kind, extra = {}) => req(`/api/v1/reports/${kind}?${qs(extra)}`),
+  downloadReport: (kind, format, extra = {}) => blobDownload(`/api/v1/reports/${kind}/export?${qs({ format, ...extra })}`, `hisobot-${kind}.${format}`),
+  downloadExport: (dataset, format, extra = {}) => blobDownload(`/api/v1/export/${dataset}?${qs({ format, ...extra })}`, `${dataset}.${format}`),
   getPolicy: () => req("/api/v1/policy"),
   updatePolicy: (body) => req("/api/v1/policy", { method: "PUT", body }),
   fileOpen: (id) => req(`/api/v1/files/${id}`),

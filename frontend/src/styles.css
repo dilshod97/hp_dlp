@@ -168,6 +168,17 @@ tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 55%, transpa
   background: var(--surface); color: var(--fg); border: 1px solid var(--border); font-family: inherit; }
 .fsel:hover { border-color: var(--accent); }
 
+/* Eksport tugmalari (Excel / PDF / CSV) */
+.exportbtns { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.exportlbl { font-size: 12px; font-weight: 600; color: var(--muted); }
+.err-inline { font-size: 12px; color: var(--crit); }
+
+/* Hisobotlar ko'rinishi */
+.report-tabs { margin-bottom: 14px; }
+.report-kpis { margin-bottom: 16px; }
+.report-table { margin-bottom: 20px; }
+.rt-title { font-size: 14px; font-weight: 700; color: var(--fg); margin: 0 0 8px; }
+
 /* Bars (gorizontal) */
 .bars { display: flex; flex-direction: column; gap: 10px; }
 .bar-row { display: grid; grid-template-columns: 150px 1fr 56px; align-items: center; gap: 10px; }

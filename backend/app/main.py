@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import init_db
 from . import licensing
-from .routers import ingest, dashboard, auth_router, users, updates, messenger, media, live, employees, control
+from .routers import ingest, dashboard, auth_router, users, updates, messenger, media, live, employees, control, reports
 
 # Production'da zaif/standart sirlar bilan server ishga tushmaydi (import paytida — eng erta)
 settings.enforce()
@@ -36,7 +36,7 @@ app.add_middleware(
     allow_credentials=False,            # token Authorization sarlavhasida — cookie kerak emas
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-API-Key"],
-    expose_headers=["X-Frame-Seq", "X-Frame-Age", "X-Frame-Stale"],
+    expose_headers=["X-Frame-Seq", "X-Frame-Age", "X-Frame-Stale", "Content-Disposition"],
 )
 
 
@@ -55,6 +55,7 @@ app.include_router(users.router)
 app.include_router(updates.router)
 app.include_router(ingest.router)
 app.include_router(dashboard.router)
+app.include_router(reports.router)           # hisobotlar + eksport (csv/xlsx/pdf)
 app.include_router(messenger.router)
 app.include_router(control.router)           # masofadan bloklash / tarmoqdan ajratish
 app.include_router(control.agent_router)

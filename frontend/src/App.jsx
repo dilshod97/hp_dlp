@@ -5,7 +5,7 @@ import { t, getLang, setLang, LANGS } from "./i18n.js";
 import {
   Overview, Agents, Employees, Events, Detections, AppUsage, Screenshots, Messages, WebSites,
   FileActivity, Files, PolicyView, Capabilities, Users, Audit, AgentUpdates, WorkTime,
-  GlobalSearch, TelegramView, DrillHost, periodQuery,
+  GlobalSearch, TelegramView, DrillHost, periodQuery, Reports,
 } from "./views.jsx";
 
 // Vaqt davri: Bugun / 7 kun / 30 kun / Hammasi / Oraliq
@@ -44,6 +44,7 @@ const NAV = [
   { key: "filemon", g: "ch", label: "Fayl harakatlari", roles: ["superadmin", "admin", "operator"] },
   { key: "files", g: "ch", label: "Ushlangan fayllar", roles: ["superadmin", "admin", "operator"] },
   { key: "screenshots", g: "ch", label: "Skrinshotlar", roles: ["superadmin", "admin", "operator"] },
+  { key: "reports", g: "ana", label: "Hisobotlar", roles: ["superadmin", "admin", "operator"] },
   { key: "worktime", g: "ana", label: "Ish vaqti", roles: ["superadmin", "admin", "operator"] },
   { key: "appusage", g: "ana", label: "Dasturlar", roles: ["superadmin", "admin", "operator"] },
   { key: "policy", g: "prot", label: "Siyosat", roles: ["superadmin", "admin"] },
@@ -190,6 +191,7 @@ export default function App() {
     events: <Events amap={amap} agents={agents} />,
     dlp: <Detections amap={amap} agents={agents} />,
     appusage: <AppUsage agents={agents} />,
+    reports: <Reports />,
     worktime: <WorkTime />,
     web: <WebSites amap={amap} />,
     filemon: <FileActivity amap={amap} />,
