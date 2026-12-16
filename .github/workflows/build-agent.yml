@@ -12,8 +12,9 @@ on:
         required: true
         default: "0.7.0"
       server_url:
-        description: "Server manzili (agent shu yerga ulanadi, masalan http://SERVER-IP:8001)"
+        description: "Server manzili (agent shu yerga ulanadi)"
         required: true
+        default: "https://dlp.masofaviyaudit.uz"
   push:
     tags: ["agent-v*"]
 
